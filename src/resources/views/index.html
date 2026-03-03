@@ -1,0 +1,12 @@
+{% extends "layout.html" %}
+
+{% block title %} {{title}} {% end %}
+
+{% block content %}
+	<h1 x-data="{ message: 'I ❤️ Tornado' }" x-text="message" class="text-3xl mb-5"></h1>
+	<ul>
+		{% for item in items %}
+			<li>{{ escape(item) }}</li>
+		{% end %}
+	</ul>
+{% end %}
