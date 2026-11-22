@@ -50,6 +50,8 @@
 
 html, body {
     min-height: 100vh;
+    width: 100%;
+    overflow-x: hidden;
     background-color: var(--bg-outer);
     background-image:
         radial-gradient(circle at 12% 18%, rgba(255, 90, 31, 0.07) 0%, transparent 38%),
@@ -64,38 +66,42 @@ html, body {
 .app-frame {
     max-width: 1480px;
     margin: 0 auto;
-    padding: 16px 20px 32px;
+    padding: clamp(8px, 1.5vw, 18px) clamp(8px, 1.8vw, 22px) 32px;
 }
 
 .app-shell {
     background-color: var(--bg-shell);
     border: 1px solid var(--border-card);
     border-radius: var(--radius-shell);
-    padding: 0 22px 22px;
+    padding: 0 clamp(12px, 1.8vw, 22px) clamp(14px, 1.8vw, 22px);
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+    min-width: 0;
 }
 
 /* ========================================================================= */
-/* 1. TOP NAVIGATION BAR                                                     */
+/* 1. TOP NAVIGATION BAR (FLUID & RESPONSIVE)                                */
 /* ========================================================================= */
 .top-nav {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: 68px;
+    min-height: 68px;
     border-bottom: 1px solid var(--border-subtle);
-    gap: 16px;
+    gap: 12px 16px;
+    flex-wrap: wrap;
 }
 
 .nav-left {
     display: flex;
     align-items: center;
-    gap: 28px;
+    gap: clamp(14px, 2vw, 28px);
+    min-width: 0;
+    flex: 1 1 auto;
 }
 
 .brand-orb {
-    width: 42px;
-    height: 42px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     background: linear-gradient(135deg, #ff6a33 0%, #f0480c 100%);
     box-shadow: 0 4px 16px var(--accent-orange-glow);
@@ -111,13 +117,20 @@ html, body {
 .nav-tabs {
     display: flex;
     align-items: center;
-    gap: 26px;
-    height: 68px;
+    gap: clamp(14px, 1.8vw, 26px);
+    min-height: 68px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.nav-tabs::-webkit-scrollbar {
+    display: none;
 }
 
 .nav-tab {
     position: relative;
-    height: 100%;
+    min-height: 68px;
     display: inline-flex;
     align-items: center;
     background: transparent;
@@ -128,6 +141,8 @@ html, body {
     font-weight: 500;
     cursor: pointer;
     padding: 0 4px;
+    white-space: nowrap;
+    flex-shrink: 0;
     transition: color 0.16s ease;
 }
 
@@ -143,9 +158,9 @@ html, body {
 .nav-tab.active::after {
     content: "";
     position: absolute;
-    bottom: -1px;
-    left: -6px;
-    right: -6px;
+    bottom: 0;
+    left: 0;
+    right: 0;
     height: 2.5px;
     background-color: var(--accent-orange);
     border-radius: 2px;
@@ -155,7 +170,9 @@ html, body {
 .nav-right {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
 }
 
 /* Queue Selector Dropdown Pill in Topbar */
@@ -167,6 +184,7 @@ html, body {
     border: 1px solid var(--border-card);
     border-radius: var(--radius-pill);
     padding: 5px 12px;
+    max-width: 100%;
 }
 
 .queue-switcher-label {
@@ -185,6 +203,8 @@ html, body {
     font-weight: 600;
     cursor: pointer;
     outline: none;
+    max-width: 190px;
+    text-overflow: ellipsis;
 }
 
 .queue-select option {
@@ -203,6 +223,7 @@ html, body {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
     cursor: pointer;
     transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
@@ -239,24 +260,19 @@ html, body {
     background-color: var(--bg-card);
     border: 1px solid var(--border-card);
     border-radius: var(--radius-card);
-    padding: 14px 20px;
+    padding: 14px 18px;
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 16px;
-}
-
-@media (max-width: 1100px) {
-    .status-strip {
-        grid-template-columns: repeat(2, 1fr);
-    }
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 14px 16px;
 }
 
 .status-cell {
     display: flex;
     align-items: center;
-    gap: 13px;
+    gap: 12px;
     padding-right: 12px;
     border-right: 1px solid var(--border-subtle);
+    min-width: 0;
 }
 
 .status-cell:last-child {
@@ -299,16 +315,20 @@ html, body {
     display: flex;
     flex-direction: column;
     min-width: 0;
+    flex: 1;
 }
 
 .status-label {
     font-size: 11px;
     color: var(--text-muted);
     margin-bottom: 1px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .status-value {
-    font-size: 14.5px;
+    font-size: 14px;
     font-weight: 600;
     color: var(--text-primary);
     white-space: nowrap;
@@ -318,12 +338,12 @@ html, body {
 
 .status-value.ready {
     color: var(--status-green);
-    font-size: 16px;
+    font-size: 15.5px;
 }
 
 .status-value.paused {
     color: var(--status-amber);
-    font-size: 16px;
+    font-size: 15.5px;
 }
 
 .status-sub {
@@ -336,13 +356,14 @@ html, body {
 }
 
 /* ========================================================================= */
-/* 3. SPA VIEW CONTAINERS & BENTO GRID (3 COLUMNS MIDDLE + 3 COLUMNS BOTTOM) */
+/* 3. SPA VIEW CONTAINERS & BENTO GRID (FLUID MULTI-BREAKPOINT)              */
 /* ========================================================================= */
 .spa-view {
     display: none;
     flex-direction: column;
     gap: 16px;
     margin-top: 16px;
+    min-width: 0;
 }
 
 .spa-view.active {
@@ -351,30 +372,33 @@ html, body {
 
 .overview-middle-grid {
     display: grid;
-    grid-template-columns: 350px 1fr 330px;
+    grid-template-columns: minmax(290px, 0.92fr) minmax(0, 1.38fr) minmax(275px, 0.88fr);
     gap: 16px;
+    min-width: 0;
 }
 
 .overview-bottom-grid {
     display: grid;
-    grid-template-columns: 1fr 1.08fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr) minmax(0, 1fr);
     gap: 16px;
+    min-width: 0;
 }
 
-@media (max-width: 1240px) {
-    .overview-middle-grid,
-    .overview-bottom-grid {
-        grid-template-columns: 1fr;
-    }
+.logs-split-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    min-width: 0;
 }
 
 .hmi-card {
     background-color: var(--bg-card);
     border: 1px solid var(--border-card);
     border-radius: var(--radius-card);
-    padding: 18px 20px;
+    padding: clamp(14px, 1.6vw, 18px) clamp(14px, 1.8vw, 20px);
     display: flex;
     flex-direction: column;
+    min-width: 0;
 }
 
 .hmi-card-header {
@@ -383,6 +407,7 @@ html, body {
     justify-content: space-between;
     margin-bottom: 12px;
     gap: 10px;
+    flex-wrap: wrap;
 }
 
 .hmi-card-title {
@@ -433,6 +458,7 @@ html, body {
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    min-width: 0;
     transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
@@ -446,6 +472,7 @@ html, body {
     align-items: center;
     gap: 11px;
     min-width: 0;
+    flex: 1;
 }
 
 .checklist-icon {
@@ -464,6 +491,7 @@ html, body {
     font-size: 12.5px;
     font-weight: 600;
     color: var(--text-primary);
+    word-break: break-word;
 }
 
 .checklist-text-sub {
@@ -523,6 +551,7 @@ html, body {
     border-radius: var(--radius-inner);
     padding: 13px 16px;
     margin-bottom: 12px;
+    min-width: 0;
 }
 
 .config-group:last-child {
@@ -541,14 +570,17 @@ html, body {
 
 .config-group-title svg {
     color: var(--accent-orange);
+    flex-shrink: 0;
 }
 
 .spec-row {
     display: grid;
-    grid-template-columns: 1.1fr 1fr;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 10px;
     padding: 6.5px 0;
     border-bottom: 1px solid #23252c;
     font-size: 12px;
+    align-items: center;
 }
 
 .spec-row:last-child {
@@ -558,12 +590,15 @@ html, body {
 
 .spec-key {
     color: var(--text-secondary);
+    word-break: break-word;
 }
 
 .spec-val {
     color: var(--text-primary);
     font-family: var(--font-mono);
     font-weight: 500;
+    word-break: break-word;
+    text-align: right;
 }
 
 .spec-table-3col {
@@ -576,12 +611,12 @@ html, body {
     text-align: left;
     color: var(--text-muted);
     font-weight: 500;
-    padding: 4px 0 7px;
+    padding: 4px 6px 7px 0;
     border-bottom: 1px solid #24262d;
 }
 
 .spec-table-3col td {
-    padding: 6.5px 0;
+    padding: 6.5px 6px 6.5px 0;
     border-bottom: 1px solid #22242a;
     font-family: var(--font-mono);
     color: var(--text-primary);
@@ -598,6 +633,7 @@ html, body {
     display: flex;
     flex-direction: column;
     gap: 16px;
+    min-width: 0;
 }
 
 .gauge-wrap {
@@ -607,6 +643,11 @@ html, body {
     justify-content: center;
     padding: 6px 0 12px;
     position: relative;
+}
+
+.gauge-wrap svg {
+    max-width: 100%;
+    height: auto;
 }
 
 .gauge-center-label {
@@ -647,6 +688,7 @@ html, body {
 .readiness-check-line span.tick {
     color: var(--status-green);
     font-weight: 700;
+    flex-shrink: 0;
 }
 
 /* Warnings Card */
@@ -685,12 +727,14 @@ html, body {
 
 .warning-box-title span.warn-icon {
     color: var(--status-amber);
+    flex-shrink: 0;
 }
 
 .warning-box-desc {
     font-size: 11.5px;
     color: var(--text-secondary);
     padding-left: 20px;
+    word-break: break-word;
 }
 
 .warnings-footer-link {
@@ -718,6 +762,7 @@ html, body {
 .big-chart-metric {
     display: flex;
     align-items: baseline;
+    flex-wrap: wrap;
     gap: 10px;
     margin-bottom: 10px;
 }
@@ -750,17 +795,19 @@ html, body {
     justify-content: space-between;
     flex: 1;
     gap: 12px;
+    min-width: 0;
 }
 
 .arch-visual-diagram {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 6px;
     padding: 12px 10px;
     background-color: #111216;
     border: 1px solid #23252c;
     border-radius: 10px;
+    flex-wrap: wrap;
 }
 
 .arch-node-pill {
@@ -771,7 +818,8 @@ html, body {
     border-radius: 8px;
     background-color: #1a1c22;
     border: 1px solid #2b2e37;
-    min-width: 84px;
+    flex: 1 1 78px;
+    min-width: 72px;
     text-align: center;
 }
 
@@ -797,6 +845,8 @@ html, body {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
     padding-top: 6px;
 }
 
@@ -885,6 +935,7 @@ html, body {
     background-color: var(--bg-card-inner);
     color: var(--text-primary);
     text-decoration: none;
+    white-space: nowrap;
     cursor: pointer;
     transition: background-color 0.14s ease, border-color 0.14s ease;
 }
@@ -932,6 +983,7 @@ html, body {
     font-family: var(--font-mono);
     font-size: 10.5px;
     font-weight: 600;
+    white-space: nowrap;
 }
 
 .badge-running, .badge-succeeded {
@@ -967,7 +1019,12 @@ html, body {
     border-bottom: 1px solid var(--border-subtle);
     padding-bottom: 12px;
     margin-bottom: 14px;
-    flex-wrap: wrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.filter-tabs::-webkit-scrollbar {
+    display: none;
 }
 
 .tab-btn {
@@ -979,6 +1036,8 @@ html, body {
     background: transparent;
     color: var(--text-secondary);
     border: 1px solid transparent;
+    white-space: nowrap;
+    flex-shrink: 0;
     cursor: pointer;
 }
 
@@ -994,11 +1053,14 @@ html, body {
 }
 
 .table-wrap {
+    width: 100%;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
 }
 
 .data-table {
     width: 100%;
+    min-width: 720px;
     border-collapse: collapse;
     font-size: 12.5px;
 }
@@ -1011,6 +1073,7 @@ html, body {
     letter-spacing: 0.05em;
     color: var(--text-muted);
     border-bottom: 1px solid var(--border-card);
+    white-space: nowrap;
 }
 
 .data-table td {
@@ -1026,10 +1089,11 @@ html, body {
 .mono-cell {
     font-family: var(--font-mono);
     font-size: 12px;
+    white-space: nowrap;
 }
 
 .url-cell {
-    max-width: 250px;
+    max-width: 240px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1042,7 +1106,7 @@ html, body {
     font-family: var(--font-mono);
     font-size: 11px;
     color: var(--status-red);
-    max-width: 240px;
+    max-width: 220px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1051,7 +1115,7 @@ html, body {
 /* Chaos Scenario Cards & Feeds */
 .scenario-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
     gap: 12px;
 }
 
@@ -1104,13 +1168,14 @@ html, body {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-width: 0;
 }
 
 .feed-item-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 8px;
     font-family: var(--font-mono);
     font-size: 12px;
     flex-wrap: wrap;
@@ -1144,7 +1209,7 @@ html, body {
     display: none;
     align-items: center;
     justify-content: center;
-    padding: 20px;
+    padding: clamp(10px, 2vw, 20px);
     z-index: 100;
 }
 
@@ -1158,9 +1223,9 @@ html, body {
     border-radius: var(--radius-card);
     width: 100%;
     max-width: 720px;
-    max-height: 90vh;
+    max-height: 92vh;
     overflow-y: auto;
-    padding: 22px 24px;
+    padding: clamp(16px, 2.5vw, 22px) clamp(16px, 2.8vw, 24px);
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
 }
 
@@ -1168,19 +1233,20 @@ html, body {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 10px;
     margin-bottom: 16px;
     padding-bottom: 12px;
     border-bottom: 1px solid var(--border-subtle);
 }
 
 .modal-header h3 {
-    font-size: 16px;
+    font-size: 15.5px;
     font-weight: 600;
 }
 
 .form-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
 }
 
@@ -1188,6 +1254,7 @@ html, body {
     display: flex;
     flex-direction: column;
     gap: 5px;
+    min-width: 0;
 }
 
 .form-field.full {
@@ -1203,6 +1270,7 @@ html, body {
 .form-field input,
 .form-field select,
 .form-field textarea {
+    width: 100%;
     padding: 8px 10px;
     border-radius: 7px;
     background-color: var(--bg-card-inner);
@@ -1222,6 +1290,7 @@ html, body {
 .modal-footer {
     display: flex;
     justify-content: flex-end;
+    flex-wrap: wrap;
     gap: 10px;
     margin-top: 18px;
     padding-top: 14px;
@@ -1230,15 +1299,19 @@ html, body {
 
 .toast-container {
     position: fixed;
-    bottom: 20px;
-    right: 20px;
+    bottom: 16px;
+    right: 16px;
+    left: 16px;
     display: flex;
     flex-direction: column;
+    align-items: flex-end;
     gap: 8px;
     z-index: 200;
+    pointer-events: none;
 }
 
 .toast {
+    pointer-events: auto;
     padding: 11px 16px;
     border-radius: 10px;
     background-color: var(--bg-card);
@@ -1246,7 +1319,7 @@ html, body {
     color: var(--text-primary);
     font-size: 12.5px;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
-    max-width: 440px;
+    max-width: min(440px, 100%);
 }
 
 .toast.error {
@@ -1259,4 +1332,157 @@ html, body {
     padding: 24px 16px;
     color: var(--text-muted);
     font-size: 12.5px;
+}
+
+/* ========================================================================= */
+/* RESPONSIVE BREAKPOINTS (LAPTOP, TABLET LANDSCAPE, TABLET PORTRAIT, MOBILE)*/
+/* ========================================================================= */
+
+/* 1. Medium Desktop / Compact Laptop (<= 1280px) */
+@media (max-width: 1280px) {
+    .overview-middle-grid {
+        grid-template-columns: minmax(280px, 0.9fr) minmax(0, 1.25fr);
+    }
+
+    /* Right column (Gauge + Warnings) becomes a 2-column horizontal row below Left+Center */
+    .right-col-stack {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+    }
+
+    .status-strip {
+        grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+    }
+
+    .status-cell {
+        border-right: none;
+        padding: 8px 12px;
+        background-color: var(--bg-card-inner);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-inner);
+    }
+}
+
+/* 2. Tablet Landscape (<= 1040px) */
+@media (max-width: 1040px) {
+    .top-nav {
+        padding: 10px 0 0;
+        height: auto;
+    }
+
+    /* Keep Brand Orb on top-left and Action controls on top-right; move Tabs to full-width 2nd row */
+    .nav-left {
+        display: contents;
+    }
+
+    .brand-orb {
+        order: 1;
+    }
+
+    .nav-right {
+        order: 2;
+        margin-left: auto;
+    }
+
+    .nav-tabs {
+        order: 3;
+        width: 100%;
+        min-height: 46px;
+        border-top: 1px solid var(--border-subtle);
+        padding-top: 2px;
+        gap: 18px;
+    }
+
+    .nav-tab {
+        min-height: 44px;
+        font-size: 13px;
+    }
+
+    .overview-bottom-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .overview-bottom-grid > .hmi-card:last-child {
+        grid-column: 1 / -1;
+    }
+
+    .logs-split-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* 3. Tablet Portrait (<= 860px) */
+@media (max-width: 860px) {
+    .overview-middle-grid,
+    .overview-bottom-grid,
+    .right-col-stack {
+        grid-template-columns: 1fr;
+    }
+
+    .overview-bottom-grid > .hmi-card:last-child {
+        grid-column: auto;
+    }
+
+    .status-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        padding: 12px;
+        gap: 10px;
+    }
+}
+
+/* 4. Mobile Phones (<= 600px) */
+@media (max-width: 600px) {
+    .app-frame {
+        padding: 6px 6px 24px;
+    }
+
+    .app-shell {
+        border-radius: 14px;
+        padding: 0 10px 14px;
+    }
+
+    .nav-right {
+        width: 100%;
+        justify-content: space-between;
+        order: 2;
+    }
+
+    .queue-switcher {
+        flex: 1 1 100%;
+        justify-content: space-between;
+    }
+
+    .queue-select {
+        max-width: none;
+        flex: 1;
+        text-align: right;
+    }
+
+    .status-strip {
+        grid-template-columns: 1fr;
+    }
+
+    .spec-row {
+        grid-template-columns: 1fr;
+        gap: 2px;
+    }
+
+    .spec-val {
+        text-align: left;
+    }
+
+    .arch-visual-diagram {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .form-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .modal-footer .btn {
+        flex: 1 1 auto;
+    }
 }
