@@ -49,6 +49,8 @@ class SqliteQueueRepository(
                 it[minBackoffMs] = queue.retryConfig.minBackoffMs
                 it[maxBackoffMs] = queue.retryConfig.maxBackoffMs
                 it[maxDoublings] = queue.retryConfig.maxDoublings
+                it[nonRetryableCodesCsv] = queue.retryConfig.nonRetryableStatusCodes.joinToString(",")
+                it[respectRetryAfter] = queue.retryConfig.respectRetryAfterHeader
                 it[cbEnabled] = queue.circuitBreakerConfig.enabled
                 it[cbFailureThreshold] = queue.circuitBreakerConfig.failureThreshold
                 it[cbOpenDurationMs] = queue.circuitBreakerConfig.openDurationMs
@@ -114,6 +116,8 @@ class SqliteQueueRepository(
                 it[minBackoffMs] = newRetry.minBackoffMs
                 it[maxBackoffMs] = newRetry.maxBackoffMs
                 it[maxDoublings] = newRetry.maxDoublings
+                it[nonRetryableCodesCsv] = newRetry.nonRetryableStatusCodes.joinToString(",")
+                it[respectRetryAfter] = newRetry.respectRetryAfterHeader
                 it[cbEnabled] = newCb.enabled
                 it[cbFailureThreshold] = newCb.failureThreshold
                 it[cbOpenDurationMs] = newCb.openDurationMs
@@ -156,35 +160,43 @@ class SqliteQueueRepository(
         }
     }
 
-    private fun ResultRow.toDomain(): Queue = Queue(
-        name = this[QueuesTable.name],
-        state = QueueState.valueOf(this[QueuesTable.state]),
-        rateLimits = RateLimits(
-            maxDispatchesPerSecond = this[QueuesTable.maxDispatchesPerSecond],
-            maxBurstSize = this[QueuesTable.maxBurstSize],
-            maxConcurrentDispatches = this[QueuesTable.maxConcurrentDispatches]
-        ),
-        retryConfig = RetryConfig(
-            maxAttempts = this[QueuesTable.maxAttempts],
-            maxRetryDurationMs = this[QueuesTable.maxRetryDurationMs],
-            minBackoffMs = this[QueuesTable.minBackoffMs],
-            maxBackoffMs = this[QueuesTable.maxBackoffMs],
-            maxDoublings = this[QueuesTable.maxDoublings]
-        ),
-        circuitBreakerConfig = CircuitBreakerConfig(
-            enabled = this[QueuesTable.cbEnabled],
-            failureThreshold = this[QueuesTable.cbFailureThreshold],
-            openDurationMs = this[QueuesTable.cbOpenDurationMs]
-        ),
-        pushAuthConfig = PushAuthConfig(
-            hmacSecret = this[QueuesTable.hmacSecret],
-            bearerToken = this[QueuesTable.bearerToken]
-        ),
-        deadLetterConfig = DeadLetterConfig(
-            webhookUrl = this[QueuesTable.deadLetterWebhookUrl]
-        ),
-        tombstoneTtlMs = this[QueuesTable.tombstoneTtlMs],
-        createdAtMs = this[QueuesTable.createdAtMs],
-        updatedAtMs = this[QueuesTable.updatedAtMs]
-    )
+    private fun ResultRow.toDomain(): Queue {
+        val codes = this[QueuesTable.nonRetryableCodesCsv]
+            .split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+
+        return Queue(
+            name = this[QueuesTable.name],
+            state = QueueState.valueOf(this[QueuesTable.state]),
+            rateLimits = RateLimits(
+                maxDispatchesPerSecond = this[QueuesTable.maxDispatchesPerSecond],
+                maxBurstSize = this[QueuesTable.maxBurstSize],
+                maxConcurrentDispatches = this[QueuesTable.maxConcurrentDispatches]
+            ),
+            retryConfig = RetryConfig(
+                maxAttempts = this[QueuesTable.maxAttempts],
+                maxRetryDurationMs = this[QueuesTable.maxRetryDurationMs],
+                minBackoffMs = this[QueuesTable.minBackoffMs],
+                maxBackoffMs = this[QueuesTable.maxBackoffMs],
+                maxDoublings = this[QueuesTable.maxDoublings],
+                nonRetryableStatusCodes = codes,
+                respectRetryAfterHeader = this[QueuesTable.respectRetryAfter]
+            ),
+            circuitBreakerConfig = CircuitBreakerConfig(
+                enabled = this[QueuesTable.cbEnabled],
+                failureThreshold = this[QueuesTable.cbFailureThreshold],
+                openDurationMs = this[QueuesTable.cbOpenDurationMs]
+            ),
+            pushAuthConfig = PushAuthConfig(
+                hmacSecret = this[QueuesTable.hmacSecret],
+                bearerToken = this[QueuesTable.bearerToken]
+            ),
+            deadLetterConfig = DeadLetterConfig(
+                webhookUrl = this[QueuesTable.deadLetterWebhookUrl]
+            ),
+            tombstoneTtlMs = this[QueuesTable.tombstoneTtlMs],
+            createdAtMs = this[QueuesTable.createdAtMs],
+            updatedAtMs = this[QueuesTable.updatedAtMs]
+        )
+    }
 }

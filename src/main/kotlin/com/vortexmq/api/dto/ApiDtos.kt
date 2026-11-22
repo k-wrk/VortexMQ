@@ -46,11 +46,32 @@ data class QueueResponse(
 @Serializable
 data class CreateTaskRequest(
     val name: String? = null,
+    val priority: Int = 0,
     val scheduleTimeMs: Long? = null,
     val delaySeconds: Long? = null,
     val dispatchDeadlineMs: Long = 30_000L,
     val traceparent: String? = null,
     val httpRequest: HttpRequestSpec
+)
+
+@Serializable
+data class BatchCreateTasksRequest(
+    val tasks: List<CreateTaskRequest>
+)
+
+@Serializable
+data class BatchTaskError(
+    val taskName: String?,
+    val reason: String
+)
+
+@Serializable
+data class BatchCreateTasksResponse(
+    val queueName: String,
+    val createdCount: Int,
+    val rejectedCount: Int,
+    val createdTasks: List<Task>,
+    val errors: List<BatchTaskError>
 )
 
 @Serializable

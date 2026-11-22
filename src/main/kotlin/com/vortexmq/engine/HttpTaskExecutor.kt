@@ -24,6 +24,9 @@ import org.slf4j.LoggerFactory
 
 /**
  * Resultado bruto do transporte HTTP após tentar entregar uma Task ao worker de destino.
+ *
+ * @property retryAfterMs Valor extraído do header HTTP `Retry-After` (em ms) caso o worker tenha retornado
+ *   backpressure cooperativo (ex: `HTTP 429 Too Many Requests` ou `HTTP 503 Service Unavailable`).
  */
 data class HttpExecutionResult(
     val startedAtMs: Long,
@@ -32,7 +35,8 @@ data class HttpExecutionResult(
     val statusCode: Int?,
     val responseSnippet: String?,
     val errorType: String?,
-    val errorMessage: String?
+    val errorMessage: String?,
+    val retryAfterMs: Long? = null
 )
 
 /**
@@ -44,6 +48,7 @@ data class DeadLetterWebhookPayload(
     val queueName: String,
     val taskId: String,
     val taskName: String,
+    val priority: Int = 0,
     val traceparent: String,
     val targetUrl: String,
     val httpMethod: String,
@@ -67,12 +72,6 @@ interface TaskHttpTransport {
 
 /**
  * Implementação real baseada no Ktor `HttpClient`.
- *
- * Responsabilidades no Disparo Push:
- * 1. Injeta headers padronizados de idempotência e metadados `X-VortexMQ-*` (estilo `X-CloudTasks-*`).
- * 2. Propaga o contexto de **Distributed Tracing W3C (`traceparent` e `X-VortexMQ-Trace-Id`)**.
- * 3. Assina criptograficamente a requisição com **HMAC-SHA256 (`X-VortexMQ-Signature`)** e/ou injeta
- *    `Authorization: Bearer <token>` quando `queue.pushAuthConfig` está configurado.
  */
 class KtorHttpTaskExecutor(
     private val httpClient: HttpClient
@@ -119,6 +118,7 @@ class KtorHttpTaskExecutor(
                     header("X-VortexMQ-QueueName", task.queueName)
                     header("X-VortexMQ-TaskName", task.taskName)
                     header("X-VortexMQ-TaskId", task.id)
+                    header("X-VortexMQ-TaskPriority", task.priority.toString())
                     header("X-VortexMQ-TaskRetryCount", retryCount.toString())
                     header("X-VortexMQ-TaskExecutionCount", task.totalExecutionCount.toString())
                     header("X-VortexMQ-TaskETA", task.scheduleTimeMs.toString())
@@ -162,6 +162,10 @@ class KtorHttpTaskExecutor(
                 val code = response.status.value
                 val isSuccess = code in 200..299
 
+                // Extrai o header Retry-After (em segundos -> converte para ms) caso presente
+                val retryAfterSeconds = response.headers[HttpHeaders.RetryAfter]?.trim()?.toLongOrNull()
+                val retryAfterMs = retryAfterSeconds?.takeIf { it > 0L }?.let { it * 1_000L }
+
                 HttpExecutionResult(
                     startedAtMs = startedAt,
                     finishedAtMs = finishedAt,
@@ -169,7 +173,12 @@ class KtorHttpTaskExecutor(
                     statusCode = code,
                     responseSnippet = snippet,
                     errorType = if (isSuccess) null else "HTTP_${code}",
-                    errorMessage = if (isSuccess) null else "Worker retornou HTTP $code${snippet?.let { ": $it" } ?: ""}"
+                    errorMessage = if (isSuccess) null else buildString {
+                        append("Worker retornou HTTP $code")
+                        if (retryAfterMs != null) append(" (Retry-After: ${retryAfterSeconds}s)")
+                        if (snippet != null) append(": $snippet")
+                    },
+                    retryAfterMs = retryAfterMs
                 )
             }
         } catch (e: TimeoutCancellationException) {
@@ -220,6 +229,7 @@ class KtorHttpTaskExecutor(
                 queueName = queue.name,
                 taskId = task.id,
                 taskName = task.taskName,
+                priority = task.priority,
                 traceparent = task.traceparent,
                 targetUrl = task.httpRequest.url,
                 httpMethod = task.httpRequest.method.name,

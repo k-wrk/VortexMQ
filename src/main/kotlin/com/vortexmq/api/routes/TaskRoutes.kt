@@ -1,8 +1,12 @@
 package com.vortexmq.api.routes
 
+import com.vortexmq.api.dto.BatchCreateTasksRequest
+import com.vortexmq.api.dto.BatchCreateTasksResponse
+import com.vortexmq.api.dto.BatchTaskError
 import com.vortexmq.api.dto.CreateTaskRequest
 import com.vortexmq.api.dto.TaskDetailResponse
 import com.vortexmq.domain.model.DomainValidationException
+import com.vortexmq.domain.model.Queue
 import com.vortexmq.domain.model.QueueNotFoundException
 import com.vortexmq.domain.model.Task
 import com.vortexmq.domain.model.TaskAlreadyExistsException
@@ -15,6 +19,7 @@ import com.vortexmq.engine.VortexMetricsRegistry
 import com.vortexmq.port.QueueRepository
 import com.vortexmq.port.TaskRepository
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
 import io.ktor.server.request.receive
 import io.ktor.server.response.header
@@ -41,7 +46,7 @@ fun Route.taskRoutes(
     }
 
     route("/api/v1/queues/{queueName}/tasks") {
-        // Lista tasks de uma fila com filtro opcional por estado (?state=SCHEDULED|DISPATCHING|SUCCEEDED|DEAD_LETTER|CANCELED)
+        // Lista tasks de uma fila com filtro opcional por estado
         get {
             val queueName = call.parameters["queueName"]!!
             queueRepository.findByName(queueName) ?: throw QueueNotFoundException(queueName)
@@ -64,83 +69,26 @@ fun Route.taskRoutes(
             val queue = queueRepository.findByName(queueName) ?: throw QueueNotFoundException(queueName)
             val req = call.receive<CreateTaskRequest>()
 
-            val now = System.currentTimeMillis()
-            val taskName = req.name?.trim()?.takeIf { it.isNotEmpty() } ?: "task-${UUID.randomUUID()}"
-
-            if (!TASK_NAME_REGEX.matches(taskName)) {
-                throw DomainValidationException(
-                    "Nome de task inválido '$taskName'. Use apenas letras, números, '.', '-' ou '_' (máx 128 chars)."
-                )
-            }
-            if (req.httpRequest.url.isBlank() ||
-                (!req.httpRequest.url.startsWith("http://") && !req.httpRequest.url.startsWith("https://"))
-            ) {
-                throw DomainValidationException("httpRequest.url deve começar com http:// ou https://")
-            }
-            if (req.dispatchDeadlineMs !in 100L..600_000L) {
-                throw DomainValidationException("dispatchDeadlineMs deve estar entre 100ms e 600000ms (10 min)")
-            }
-
-            val scheduleTimeMs = when {
-                req.scheduleTimeMs != null -> req.scheduleTimeMs
-                req.delaySeconds != null && req.delaySeconds > 0 -> now + (req.delaySeconds * 1_000L)
-                else -> now
-            }
-
-            // Captura o W3C traceparent do header HTTP, do JSON body ou gera um novo Trace ID distribuído
-            val incomingTraceparent = call.request.headers["traceparent"] ?: req.traceparent
-            val normalizedTraceparent = TraceContext.normalizeOrCreate(incomingTraceparent)
-            val traceId = TraceContext.extractTraceId(normalizedTraceparent)
-
-            val task = Task(
-                id = Task.buildId(queueName, taskName),
-                queueName = queueName,
-                taskName = taskName,
-                state = TaskState.SCHEDULED,
-                httpRequest = req.httpRequest,
-                scheduleTimeMs = scheduleTimeMs,
-                dispatchDeadlineMs = req.dispatchDeadlineMs,
-                traceparent = normalizedTraceparent,
-                attemptCount = 0,
-                totalExecutionCount = 0,
-                createdAtMs = now
+            val created = ingestSingleTask(
+                queue = queue,
+                req = req,
+                incomingHeaderTraceparent = call.request.headers["traceparent"],
+                taskRepository = taskRepository
             )
 
-            val created = try {
-                taskRepository.createWithTombstone(
-                    task = task,
-                    tombstoneTtlMs = queue.tombstoneTtlMs,
-                    nowMs = now
-                )
-            } catch (e: TaskAlreadyExistsException) {
-                VortexMetricsRegistry.recordTombstoneRejected()
-                VortexEventHub.publish(
-                    type = "TOMBSTONE_REJECTED",
-                    queueName = queueName,
-                    taskName = taskName,
-                    traceId = traceId,
-                    message = "Ingestão bloqueada por Tombstone (HTTP 409): '$taskName' já existe na fila '$queueName'."
-                )
-                throw e
-            }
-
-            VortexMetricsRegistry.recordTaskIngested()
-            VortexEventHub.publish(
-                type = "TASK_INGESTED",
-                queueName = queueName,
-                taskName = taskName,
-                traceId = traceId,
-                message = "Task '$taskName' aceita na fila '$queueName' (traceId=${traceId.take(12)}...)."
-            )
-
-            // Acorda o Scheduler imediatamente (se scheduleTimeMs <= now, o disparo ocorre no mesmo milissegundo!)
+            // Acorda o Scheduler imediatamente
             schedulerEngine.notifyWakeUp()
 
             call.response.header("traceparent", created.traceparent)
             call.respond(HttpStatusCode.Created, created)
         }
 
-        // Suporte a ações estilo GCP (:run, :replay)
+        // Batch Ingestion: POST /api/v1/queues/{queueName}/tasks/batch
+        post("/batch") {
+            handleBatchIngestion(call, queueRepository, taskRepository, schedulerEngine)
+        }
+
+        // Suporte a ações estilo GCP (:run, :replay, e tasks:batch)
         post("/{taskAndAction}") {
             val queueName = call.parameters["queueName"]!!
             val raw = call.parameters["taskAndAction"] ?: throw DomainValidationException("Parâmetro ausente")
@@ -156,7 +104,6 @@ fun Route.taskRoutes(
         }
 
         route("/{taskName}") {
-            // Detalhes completos da task + histórico de tentativas (TaskAttempt)
             get {
                 val queueName = call.parameters["queueName"]!!
                 val taskName = call.parameters["taskName"]!!
@@ -166,7 +113,6 @@ fun Route.taskRoutes(
                 call.respond(HttpStatusCode.OK, TaskDetailResponse(task, attempts))
             }
 
-            // Cancela a task (mantendo a Tombstone ativa para preservar a garantia de deduplicação)
             delete {
                 val queueName = call.parameters["queueName"]!!
                 val taskName = call.parameters["taskName"]!!
@@ -194,6 +140,131 @@ fun Route.taskRoutes(
             }
         }
     }
+}
+
+private suspend fun handleBatchIngestion(
+    call: ApplicationCall,
+    queueRepository: QueueRepository,
+    taskRepository: TaskRepository,
+    schedulerEngine: TaskSchedulerEngine
+) {
+    val queueName = call.parameters["queueName"]!!
+    val queue = queueRepository.findByName(queueName) ?: throw QueueNotFoundException(queueName)
+    val batchReq = call.receive<BatchCreateTasksRequest>()
+
+    if (batchReq.tasks.isEmpty() || batchReq.tasks.size > 200) {
+        throw DomainValidationException("O lote (batch) deve conter entre 1 e 200 tasks.")
+    }
+
+    val createdList = mutableListOf<Task>()
+    val errorsList = mutableListOf<BatchTaskError>()
+    val headerTrace = call.request.headers["traceparent"]
+
+    for (req in batchReq.tasks) {
+        try {
+            val created = ingestSingleTask(queue, req, headerTrace, taskRepository)
+            createdList.add(created)
+        } catch (e: Exception) {
+            errorsList.add(BatchTaskError(req.name, e.message ?: "Falha na criação da task"))
+        }
+    }
+
+    if (createdList.isNotEmpty()) {
+        schedulerEngine.notifyWakeUp()
+    }
+
+    val status = if (createdList.isNotEmpty()) HttpStatusCode.Created else HttpStatusCode.Conflict
+    call.respond(
+        status,
+        BatchCreateTasksResponse(
+            queueName = queueName,
+            createdCount = createdList.size,
+            rejectedCount = errorsList.size,
+            createdTasks = createdList,
+            errors = errorsList
+        )
+    )
+}
+
+private fun ingestSingleTask(
+    queue: Queue,
+    req: CreateTaskRequest,
+    incomingHeaderTraceparent: String?,
+    taskRepository: TaskRepository
+): Task {
+    val queueName = queue.name
+    val now = System.currentTimeMillis()
+    val taskName = req.name?.trim()?.takeIf { it.isNotEmpty() } ?: "task-${UUID.randomUUID()}"
+
+    if (!TASK_NAME_REGEX.matches(taskName)) {
+        throw DomainValidationException(
+            "Nome de task inválido '$taskName'. Use apenas letras, números, '.', '-' ou '_' (máx 128 chars)."
+        )
+    }
+    if (req.httpRequest.url.isBlank() ||
+        (!req.httpRequest.url.startsWith("http://") && !req.httpRequest.url.startsWith("https://"))
+    ) {
+        throw DomainValidationException("httpRequest.url deve começar com http:// ou https://")
+    }
+    if (req.dispatchDeadlineMs !in 100L..600_000L) {
+        throw DomainValidationException("dispatchDeadlineMs deve estar entre 100ms e 600000ms (10 min)")
+    }
+    if (req.priority !in -100..100) {
+        throw DomainValidationException("priority deve estar entre -100 e 100")
+    }
+
+    val scheduleTimeMs = when {
+        req.scheduleTimeMs != null -> req.scheduleTimeMs
+        req.delaySeconds != null && req.delaySeconds > 0 -> now + (req.delaySeconds * 1_000L)
+        else -> now
+    }
+
+    val normalizedTraceparent = TraceContext.normalizeOrCreate(req.traceparent ?: incomingHeaderTraceparent)
+    val traceId = TraceContext.extractTraceId(normalizedTraceparent)
+
+    val task = Task(
+        id = Task.buildId(queueName, taskName),
+        queueName = queueName,
+        taskName = taskName,
+        state = TaskState.SCHEDULED,
+        httpRequest = req.httpRequest,
+        priority = req.priority,
+        scheduleTimeMs = scheduleTimeMs,
+        dispatchDeadlineMs = req.dispatchDeadlineMs,
+        traceparent = normalizedTraceparent,
+        attemptCount = 0,
+        totalExecutionCount = 0,
+        createdAtMs = now
+    )
+
+    val created = try {
+        taskRepository.createWithTombstone(
+            task = task,
+            tombstoneTtlMs = queue.tombstoneTtlMs,
+            nowMs = now
+        )
+    } catch (e: TaskAlreadyExistsException) {
+        VortexMetricsRegistry.recordTombstoneRejected()
+        VortexEventHub.publish(
+            type = "TOMBSTONE_REJECTED",
+            queueName = queueName,
+            taskName = taskName,
+            traceId = traceId,
+            message = "Ingestão bloqueada por Tombstone (HTTP 409): '$taskName' já existe na fila '$queueName'."
+        )
+        throw e
+    }
+
+    VortexMetricsRegistry.recordTaskIngested()
+    VortexEventHub.publish(
+        type = "TASK_INGESTED",
+        queueName = queueName,
+        taskName = taskName,
+        traceId = traceId,
+        message = "Task '$taskName' (priority=${req.priority}) aceita na fila '$queueName'."
+    )
+
+    return created
 }
 
 private fun handleTaskAction(

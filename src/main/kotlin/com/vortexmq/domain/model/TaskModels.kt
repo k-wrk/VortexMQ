@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
  * - [SCHEDULED]: Aguardando `scheduleTimeMs <= now` e disponibilidade de RateLimit/Concorrência/CircuitBreaker.
  * - [DISPATCHING]: Adquirida pelo Dispatcher com um Lease ativo (`leaseExpiresAtMs`), chamada HTTP em andamento.
  * - [SUCCEEDED]: Worker retornou status HTTP `200..299`.
- * - [DEAD_LETTER]: Esgotou `maxAttempts` ou `maxRetryDurationMs` sem sucesso. Pode sofrer Replay.
+ * - [DEAD_LETTER]: Esgotou `maxAttempts`, `maxRetryDurationMs` ou bateu em `nonRetryableStatusCodes`. Pode sofrer Replay.
  * - [CANCELED]: Cancelada manualmente via API ou via operação de Purge na fila.
  */
 @Serializable
@@ -43,7 +43,11 @@ data class HttpRequestSpec(
 
 /**
  * Entidade de Tarefa (Task) agendada em uma fila.
- * Inclui `traceparent` (W3C Trace Context) para correlação de Distributed Tracing assíncrono ponta a ponta.
+ *
+ * @property priority Peso de prioridade para escalonamento sob contenção (`-10` = LOW, `0` = NORMAL, `10` = HIGH, `20` = CRITICAL).
+ *   Quando múltiplas tasks já atingiram `scheduleTimeMs <= now` e aguardam tokens do Rate Limiter ou vagas do Semáforo,
+ *   o Dispatcher seleciona primeiro as tasks de maior `priority`.
+ * @property traceparent Identificador W3C Trace Context (`00-traceId-spanId-01`) para Distributed Tracing assíncrono.
  */
 @Serializable
 data class Task(
@@ -52,6 +56,7 @@ data class Task(
     val taskName: String,
     val state: TaskState,
     val httpRequest: HttpRequestSpec,
+    val priority: Int = 0,
     val scheduleTimeMs: Long,
     val dispatchDeadlineMs: Long = 30_000L,
     val traceparent: String = TraceContext.normalizeOrCreate(null),
@@ -66,6 +71,11 @@ data class Task(
     val completedAtMs: Long? = null
 ) {
     companion object {
+        const val PRIORITY_LOW = -10
+        const val PRIORITY_NORMAL = 0
+        const val PRIORITY_HIGH = 10
+        const val PRIORITY_CRITICAL = 20
+
         fun buildId(queueName: String, taskName: String): String = "$queueName:$taskName"
     }
 }

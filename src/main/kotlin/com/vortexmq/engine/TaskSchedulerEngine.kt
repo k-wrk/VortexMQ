@@ -19,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
@@ -27,11 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
 
 /**
- * Estado em memória de cada fila gerenciado pelo motor de execução:
- * - [tokenBucket]: Rate Limiter contínuo (`maxDispatchesPerSecond` e `maxBurstSize`).
- * - [circuitBreaker]: Máquina de estados (`CLOSED` -> `OPEN` -> `HALF_OPEN`) para proteção contra quedas do destino.
- * - [inFlightCount]: Semáforo reativo não-bloqueante que rastreia quantas requisições HTTP estão em voo
- *   (`maxConcurrentDispatches`).
+ * Estado em memória de cada fila gerenciado pelo motor de execução.
  */
 class QueueRuntimeContext(
     queue: Queue,
@@ -44,6 +41,11 @@ class QueueRuntimeContext(
 
 /**
  * Motor Central de Agendamento e Disparo (Task Scheduler & Dispatcher Engine).
+ *
+ * Inclui **Graceful Shutdown com Drenagem de Voo (In-Flight Draining)**:
+ * Ao invocar [stop], o motor interrompe a aquisição de novas tasks (`acceptingClaims = false`)
+ * e aguarda até `drainTimeoutMs` para que todas as requisições HTTP já em andamento concluam
+ * sua execução e persistam seu estado final no SQLite sem gerar *leases* órfãos.
  */
 class TaskSchedulerEngine(
     private val queueRepository: QueueRepository,
@@ -57,12 +59,17 @@ class TaskSchedulerEngine(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val wakeUpChannel = Channel<Unit>(Channel.CONFLATED)
     private val queueContexts = ConcurrentHashMap<String, QueueRuntimeContext>()
+    private val activeWorkerJobs = ConcurrentHashMap.newKeySet<Job>()
+
+    @Volatile
+    private var acceptingClaims: Boolean = true
 
     @Volatile
     private var coordinatorJob: Job? = null
     private var lastMaintenanceAtMs: Long = 0L
 
     fun start() {
+        acceptingClaims = true
         if (coordinatorJob?.isActive == true) return
         logger.info("Iniciando VortexMQ TaskSchedulerEngine (Event-Driven + TokenBucket + CircuitBreaker + LeaseReaper)...")
         coordinatorJob = scope.launch {
@@ -71,11 +78,36 @@ class TaskSchedulerEngine(
         notifyWakeUp()
     }
 
-    suspend fun stop() {
-        logger.info("Parando VortexMQ TaskSchedulerEngine...")
+    /**
+     * Executa o **Graceful Shutdown com In-Flight Draining**:
+     * 1. Bloqueia a aquisição de novas tasks (`acceptingClaims = false`).
+     * 2. Encerra o loop coordenador.
+     * 3. Aguarda até [drainTimeoutMs] para que todas as coroutines de workers HTTP em voo (`activeWorkerJobs`)
+     *    finalizem e gravem o resultado no banco.
+     *
+     * @return Quantidade de tasks que ainda estavam em voo no início do drain.
+     */
+    suspend fun stop(drainTimeoutMs: Long = 10_000L): Int {
+        logger.info("Iniciando Graceful Shutdown do TaskSchedulerEngine...")
+        acceptingClaims = false
         coordinatorJob?.cancelAndJoin()
         coordinatorJob = null
+
+        val jobsSnapshot = activeWorkerJobs.toList()
+        if (jobsSnapshot.isNotEmpty()) {
+            logger.info(
+                "Graceful Drain: aguardando {} requisição(ões) HTTP em voo concluírem (timeout={}ms)...",
+                jobsSnapshot.size,
+                drainTimeoutMs
+            )
+            withTimeoutOrNull(drainTimeoutMs) {
+                jobsSnapshot.joinAll()
+            }
+        }
+        return jobsSnapshot.size
     }
+
+    fun totalInFlightCount(): Int = queueContexts.values.sumOf { it.inFlightCount.get() }
 
     /**
      * Acorda imediatamente o loop do Scheduler. Operação O(1) lock-free via `Channel.CONFLATED`.
@@ -84,9 +116,6 @@ class TaskSchedulerEngine(
         wakeUpChannel.trySend(Unit)
     }
 
-    /**
-     * Sincroniza os limites do Token Bucket e Circuit Breaker quando uma fila tem sua configuração atualizada via API.
-     */
     fun onQueueUpdated(queue: Queue) {
         val ctx = queueContexts.computeIfAbsent(queue.name) {
             QueueRuntimeContext(queue, clock())
@@ -114,10 +143,6 @@ class TaskSchedulerEngine(
         notifyWakeUp()
     }
 
-    /**
-     * Retorna estatísticas enriquecidas da fila combinando contadores do SQLite com estado em memória
-     * (`inFlightCount`, `availableTokens` e `circuitBreaker`).
-     */
     fun getEnrichedQueueStats(queue: Queue): QueueStats {
         val now = clock()
         val dbStats = taskRepository.getQueueStats(queue.name)
@@ -135,6 +160,7 @@ class TaskSchedulerEngine(
      * Executa uma única passagem de escalonamento e recuperação de leases.
      */
     fun runSingleCycle(): Long {
+        if (!acceptingClaims) return DEFAULT_IDLE_SLEEP_MS
         val now = clock()
 
         // 1. Manutenção periódica: Lease Reaper + Limpeza de Tombstones expiradas
@@ -149,6 +175,8 @@ class TaskSchedulerEngine(
 
         // 2. Para cada fila em estado RUNNING, despacha quantas tasks vencidas o CircuitBreaker, RateLimit e Concorrência permitirem
         for (queue in queues) {
+            if (!acceptingClaims) break
+
             val ctx = queueContexts.computeIfAbsent(queue.name) {
                 QueueRuntimeContext(queue, now)
             }
@@ -159,36 +187,32 @@ class TaskSchedulerEngine(
                 continue
             }
 
-            while (true) {
+            while (acceptingClaims) {
                 val maxConcurrent = queue.rateLimits.maxConcurrentDispatches
                 val currentInFlight = ctx.inFlightCount.get()
                 if (currentInFlight >= maxConcurrent) {
-                    // Atingiu o teto de concorrência (Lei de Little): não puxa novas tasks até uma em voo terminar
                     break
                 }
 
-                // Verifica se há task elegível com scheduleTimeMs <= now antes de consultar CircuitBreaker e TokenBucket
                 val nextTaskScheduleMs = taskRepository.findNextScheduledTimeForQueue(queue.name) ?: break
                 if (nextTaskScheduleMs > now) {
                     earliestWakeUpAtMs = min(earliestWakeUpAtMs, nextTaskScheduleMs)
                     break
                 }
 
-                // Verifica o Circuit Breaker da fila (CLOSED / OPEN / HALF_OPEN)
                 when (val cbPermission = ctx.circuitBreaker.tryAcquirePermission(now)) {
                     is CircuitPermission.Blocked -> {
                         earliestWakeUpAtMs = min(earliestWakeUpAtMs, now + cbPermission.waitMs)
                         break
                     }
                     is CircuitPermission.Allowed -> {
-                        // Consultamos o Token Bucket:
                         val waitForTokenMs = ctx.tokenBucket.tryAcquireOrWaitMs(now)
                         if (waitForTokenMs > 0L) {
                             earliestWakeUpAtMs = min(earliestWakeUpAtMs, now + waitForTokenMs)
                             break
                         }
 
-                        // Token adquirido e há vaga de concorrência -> Faz o Claim transacional da task
+                        // Faz o Claim transacional ordenando por (priority DESC, scheduleTimeMs ASC)
                         val claimedTask = taskRepository.claimNextDueTask(queue.name, now) ?: break
                         ctx.inFlightCount.incrementAndGet()
 
@@ -202,12 +226,17 @@ class TaskSchedulerEngine(
                             )
                         }
 
-                        // Dispara a execução HTTP em uma coroutine dedicada de worker
-                        scope.launch {
-                            executeClaimedTask(queue, claimedTask, ctx)
+                        // Dispara a execução HTTP em uma coroutine rastreada por activeWorkerJobs (para Graceful Drain)
+                        lateinit var workerJob: Job
+                        workerJob = scope.launch {
+                            try {
+                                executeClaimedTask(queue, claimedTask, ctx)
+                            } finally {
+                                activeWorkerJobs.remove(workerJob)
+                            }
                         }
+                        activeWorkerJobs.add(workerJob)
 
-                        // Se estamos em HALF_OPEN (apenas 1 sonda permitida), encerra o loop desta fila
                         if (cbPermission.isProbe) {
                             break
                         }
@@ -225,7 +254,7 @@ class TaskSchedulerEngine(
     }
 
     private suspend fun runCoordinatorLoop() {
-        while (scope.isActive) {
+        while (scope.isActive && acceptingClaims) {
             val sleepMs = try {
                 runSingleCycle()
             } catch (e: Exception) {
@@ -258,7 +287,8 @@ class TaskSchedulerEngine(
                 currentAttemptCount = task.attemptCount,
                 firstAttemptAtMs = task.firstAttemptAtMs ?: result.startedAtMs,
                 nowMs = finishedAt,
-                jitterRatio = jitterRatio
+                jitterRatio = jitterRatio,
+                retryAfterMs = result.retryAfterMs
             )
 
             when (decision) {
@@ -305,6 +335,12 @@ class TaskSchedulerEngine(
 
                 is RetryDecision.ScheduleRetry -> {
                     val errMsg = result.errorMessage ?: "Falha na tentativa ${task.attemptCount}"
+                    val retryNote = if (decision.honoredRetryAfterHeader) {
+                        "Retry-After cooperativo honrado: +${decision.delayMs}ms"
+                    } else {
+                        "Retry #${decision.retryIndex + 1} agendado em +${decision.delayMs}ms"
+                    }
+
                     val attempt = TaskAttempt(
                         taskId = task.id,
                         queueName = task.queueName,
@@ -316,7 +352,7 @@ class TaskSchedulerEngine(
                         statusCode = result.statusCode,
                         responseSnippet = result.responseSnippet,
                         errorType = result.errorType ?: "EXECUTION_FAILED",
-                        errorMessage = errMsg,
+                        errorMessage = "$errMsg ($retryNote)",
                         outcome = AttemptOutcome.RETRY_SCHEDULED,
                         nextScheduleTimeMs = decision.nextScheduleTimeMs,
                         traceparent = attemptTraceparent
@@ -325,7 +361,7 @@ class TaskSchedulerEngine(
                         taskId = task.id,
                         nextScheduleTimeMs = decision.nextScheduleTimeMs,
                         lastStatusCode = result.statusCode,
-                        lastErrorMessage = "$errMsg (Retry #${decision.retryIndex + 1} agendado em +${decision.delayMs}ms)",
+                        lastErrorMessage = "$errMsg ($retryNote)",
                         attempt = attempt
                     )
                     VortexMetricsRegistry.recordDispatchOutcome(AttemptOutcome.RETRY_SCHEDULED, result.durationMs)
@@ -347,7 +383,7 @@ class TaskSchedulerEngine(
                         queueName = task.queueName,
                         taskName = task.taskName,
                         traceId = traceId,
-                        message = "Task '${task.taskName}' falhou (tentativa #${task.attemptCount}). Backoff agendado para +${decision.delayMs}ms."
+                        message = "Task '${task.taskName}' falhou (tentativa #${task.attemptCount}). $retryNote."
                     )
                 }
 
@@ -413,9 +449,6 @@ class TaskSchedulerEngine(
         }
     }
 
-    /**
-     * **Lease Reaper**: Recupera tasks que ficaram presas no estado `DISPATCHING` além do `leaseExpiresAtMs`.
-     */
     private fun recoverExpiredLeases(nowMs: Long) {
         val expiredTasks = taskRepository.findExpiredLeases(nowMs)
         if (expiredTasks.isEmpty()) return

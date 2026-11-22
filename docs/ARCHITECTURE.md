@@ -28,6 +28,10 @@ O objetivo desta documentação é servir como material de estudo e referência 
    - Assinatura criptográfica de payloads Push (`X-VortexMQ-Signature: t=...,v1=...`) com comparação em tempo constante e janela anti-replay.
    - Como propagar contexto de **Distributed Tracing (W3C `traceparent`)** através de fronteiras assíncronas temporais (geração de *Child Spans* por tentativa).
    - Telemetria via Prometheus (`/metrics`) e streaming reativo via **Server-Sent Events (SSE)**.
+6. [**ADR-006: Backpressure Cooperativo (`Retry-After`), Escalonamento por Prioridade e Graceful In-Flight Draining**](./ADR-006-cooperative-backpressure-priority-and-graceful-drain.md)
+   - Honrar o header oficial HTTP `Retry-After` em respostas `429`/`503` e *Fail-Fast* opcional via `nonRetryableStatusCodes`.
+   - Prevenção de *Head-of-Line Blocking* ordenando tasks vencidas por `priority DESC, schedule_time_ms ASC`.
+   - Desligamento gracioso (`stop(drainTimeoutMs)`) aguardando requisições HTTP em voo concluírem antes de fechar o banco.
 
 ---
 

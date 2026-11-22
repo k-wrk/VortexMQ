@@ -2,12 +2,14 @@ package com.vortexmq.api.routes
 
 import com.vortexmq.domain.policy.HmacSigner
 import com.vortexmq.port.QueueRepository
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
 import io.ktor.server.request.httpMethod
 import io.ktor.server.request.receiveText
 import io.ktor.server.request.uri
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
@@ -30,6 +32,8 @@ data class MockWorkerLogEntry(
     val uri: String,
     val responseStatus: Int,
     val simulatedDelayMs: Long,
+    val retryAfterSeconds: Long? = null,
+    val priority: Int = 0,
     val traceparent: String? = null,
     val hmacStatus: String = "UNSIGNED", // "VERIFIED" | "INVALID" | "UNSIGNED"
     val vortexHeaders: Map<String, String>,
@@ -39,11 +43,14 @@ data class MockWorkerLogEntry(
 
 /**
  * Simulador de Worker HTTP e Receptor de Webhook DLQ embutido no próprio servidor Ktor.
- * Valida automaticamente assinaturas criptográficas **HMAC-SHA256** (`X-VortexMQ-Signature`) e exibe o
- * contexto **W3C `traceparent`** propagado pelo Dispatcher!
+ * Suporta:
+ * - `?status=200|429|503|422|500`
+ * - `?delayMs=500`
+ * - `?failTimes=2`
+ * - `?retryAfterSeconds=4` (Envia o header oficial `Retry-After: 4` em respostas de erro para demonstrar Backpressure Cooperativo!)
  */
 object MockWorkerLogStore {
-    private const val MAX_LOGS = 80
+    private const val MAX_LOGS = 100
     private val seq = AtomicLong(1)
     private val logs = ConcurrentLinkedDeque<MockWorkerLogEntry>()
 
@@ -122,16 +129,17 @@ private suspend fun handleSimulatedWorkerCall(call: ApplicationCall, queueReposi
     val requestedStatus = call.request.queryParameters["status"]?.toIntOrNull() ?: 200
     val delayMs = call.request.queryParameters["delayMs"]?.toLongOrNull()?.coerceIn(0L, 60_000L) ?: 0L
     val failTimes = call.request.queryParameters["failTimes"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+    val retryAfterSeconds = call.request.queryParameters["retryAfterSeconds"]?.toLongOrNull()?.takeIf { it > 0L }
 
     val queueName = call.request.headers["X-VortexMQ-QueueName"]
     val taskId = call.request.headers["X-VortexMQ-TaskId"] ?: ""
+    val priority = call.request.headers["X-VortexMQ-TaskPriority"]?.toIntOrNull() ?: 0
     val retryCount = call.request.headers["X-VortexMQ-TaskRetryCount"]?.toIntOrNull() ?: 0
     val executionCount = call.request.headers["X-VortexMQ-TaskExecutionCount"]?.toIntOrNull() ?: 1
     val traceparent = call.request.headers["traceparent"]
     val signatureHeader = call.request.headers["X-VortexMQ-Signature"]
     val body = runCatching { call.receiveText() }.getOrNull()
 
-    // Validação criptográfica HMAC-SHA256 Zero-Trust se o header X-VortexMQ-Signature foi enviado
     val hmacStatus = if (!signatureHeader.isNullOrBlank()) {
         val secret = queueName?.let { queueRepository?.findByName(it)?.pushAuthConfig?.hmacSecret }
         if (!secret.isNullOrBlank()) {
@@ -157,15 +165,21 @@ private suspend fun handleSimulatedWorkerCall(call: ApplicationCall, queueReposi
         401 to "Assinatura HMAC-SHA256 inválida! Requisição rejeitada pelo Worker Zero-Trust."
     } else if (failTimes > 0 && retryCount < failTimes) {
         val failCode = if (requestedStatus in 200..299) 503 else requestedStatus
-        failCode to "Falha simulada (${retryCount + 1}/$failTimes falhas programadas antes do sucesso)"
+        val raNote = if (retryAfterSeconds != null) " + Retry-After: ${retryAfterSeconds}s" else ""
+        failCode to "Falha simulada (${retryCount + 1}/$failTimes falhas programadas$raNote)"
     } else if (failTimes > 0) {
-        200 to "Recuperação simulada! Sucesso alcançado após $retryCount retentativa(s) com Exponential Backoff"
+        200 to "Recuperação simulada! Sucesso alcançado após $retryCount retentativa(s)"
     } else {
         requestedStatus to if (requestedStatus in 200..299) {
-            "Processado com sucesso pelo Mock Worker (execução #$executionCount)"
+            "Processado com sucesso pelo Mock Worker (execução #$executionCount, priority=$priority)"
         } else {
-            "Erro HTTP $requestedStatus simulado pelo Mock Worker"
+            val raNote = if (retryAfterSeconds != null) " com Retry-After: ${retryAfterSeconds}s" else ""
+            "Erro HTTP $requestedStatus simulado pelo Mock Worker$raNote"
         }
+    }
+
+    if (effectiveStatus !in 200..299 && retryAfterSeconds != null) {
+        call.response.header(HttpHeaders.RetryAfter, retryAfterSeconds.toString())
     }
 
     val vortexHeaders = call.request.headers.entries()
@@ -183,6 +197,8 @@ private suspend fun handleSimulatedWorkerCall(call: ApplicationCall, queueReposi
         uri = call.request.uri,
         responseStatus = effectiveStatus,
         simulatedDelayMs = delayMs,
+        retryAfterSeconds = if (effectiveStatus !in 200..299) retryAfterSeconds else null,
+        priority = priority,
         traceparent = traceparent,
         hmacStatus = hmacStatus,
         vortexHeaders = vortexHeaders,
@@ -196,6 +212,7 @@ private suspend fun handleSimulatedWorkerCall(call: ApplicationCall, queueReposi
         mapOf(
             "worker" to "vortexmq-mock-worker",
             "status" to effectiveStatus.toString(),
+            "priority" to priority.toString(),
             "retryCount" to retryCount.toString(),
             "executionCount" to executionCount.toString(),
             "hmacStatus" to hmacStatus,

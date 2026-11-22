@@ -17,6 +17,8 @@ object QueuesTable : Table("queues") {
     val minBackoffMs = long("min_backoff_ms")
     val maxBackoffMs = long("max_backoff_ms")
     val maxDoublings = integer("max_doublings")
+    val nonRetryableCodesCsv = text("non_retryable_codes_csv").default("")
+    val respectRetryAfter = bool("respect_retry_after").default(true)
     val cbEnabled = bool("cb_enabled").default(true)
     val cbFailureThreshold = integer("cb_failure_threshold").default(5)
     val cbOpenDurationMs = long("cb_open_duration_ms").default(15_000L)
@@ -32,7 +34,7 @@ object QueuesTable : Table("queues") {
 
 /**
  * Tabela de Tarefas (Tasks).
- * Possui índices compostos em `(queue_name, state, schedule_time_ms)` para seleção O(log N) pelo Dispatcher.
+ * Possui índices compostos em `(queue_name, state, schedule_time_ms, priority)` para seleção O(log N) pelo Dispatcher.
  */
 object TasksTable : Table("tasks") {
     val id = varchar("id", 260) // "{queueName}:{taskName}"
@@ -43,6 +45,7 @@ object TasksTable : Table("tasks") {
     val targetUrl = text("target_url")
     val headersJson = text("headers_json")
     val body = text("body").nullable()
+    val priority = integer("priority").default(0)
     val scheduleTimeMs = long("schedule_time_ms")
     val dispatchDeadlineMs = long("dispatch_deadline_ms")
     val traceparent = varchar("traceparent", 64).default("00-00000000000000000000000000000001-0000000000000001-01")
@@ -59,7 +62,7 @@ object TasksTable : Table("tasks") {
     override val primaryKey = PrimaryKey(id)
 
     init {
-        index("idx_tasks_queue_state_schedule", false, queueName, state, scheduleTimeMs)
+        index("idx_tasks_queue_state_schedule", false, queueName, state, scheduleTimeMs, priority)
         index("idx_tasks_state_lease", false, state, leaseExpiresAtMs)
     }
 }

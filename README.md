@@ -16,6 +16,7 @@ Toda a fundamentação teórica, diagramas e decisões arquiteturais estão docu
 - [**ADR-003: Resiliência em Duas Camadas — Exponential Backoff (`maxDoublings`), Circuit Breaker e DLQ**](docs/ADR-003-resilience-backoff-and-circuit-breaker.md)
 - [**ADR-004: Motor Reativo Híbrido (*Event-Driven* + *Next-Wakeup Timer*) e Persistência SQLite WAL**](docs/ADR-004-reactive-scheduler-and-sqlite-wal.md)
 - [**ADR-005: Segurança Zero-Trust (`HMAC-SHA256`) e Observabilidade Distribuída (`W3C traceparent`, Prometheus e SSE)**](docs/ADR-005-zero-trust-hmac-and-distributed-tracing.md)
+- [**ADR-006: Backpressure Cooperativo (`Retry-After`), Escalonamento por Prioridade e Graceful In-Flight Draining**](docs/ADR-006-cooperative-backpressure-priority-and-graceful-drain.md)
 
 ---
 

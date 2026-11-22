@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VortexMQ — Orquestrador de Filas HTTP Push (GCP Cloud Tasks em Kotlin/Ktor)</title>
-    <meta name="description" content="Painel de controle e laboratório arquitetural do VortexMQ: Rate Limiting (Token Bucket), Concorrência (Lei de Little), Circuit Breaker, HMAC-SHA256 Zero-Trust, W3C Distributed Tracing, Tombstones e Dead Letter Queue.">
+    <title>VortexMQ — Control Plane &amp; Architectural Workbench (GCP Cloud Tasks em Kotlin/Ktor)</title>
+    <meta name="description" content="Dashboard Multi-View e Laboratório Arquitetural do VortexMQ: Orquestração HTTP Push, Token Bucket, Lei de Little, Circuit Breaker, HMAC-SHA256 Zero-Trust, W3C Distributed Tracing, Prioridade e Dead Letter Queue.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -16,15 +16,31 @@
             <div class="brand-mark" aria-hidden="true">VQ</div>
             <div>
                 <h1>VortexMQ Control Plane</h1>
-                <div class="brand-subtitle">GCP Cloud Tasks Engine • TokenBucket • CircuitBreaker • HMAC-SHA256 • W3C Trace • SSE</div>
+                <div class="brand-subtitle">GCP Cloud Tasks Architecture • Kotlin / Ktor / Coroutines / SQLite WAL</div>
             </div>
         </div>
+
+        <!-- Multi-View SPA Navigation -->
+        <nav class="nav-views" aria-label="Visões do Dashboard">
+            <button class="nav-view-btn active" data-target-view="view-control-plane" id="nav-btn-control-plane" type="button">
+                1. Operação &amp; Filas
+            </button>
+            <button class="nav-view-btn" data-target-view="view-architecture-pipeline" id="nav-btn-pipeline" type="button">
+                2. Pipeline &amp; Simulador Backoff
+            </button>
+            <button class="nav-view-btn" data-target-view="view-chaos-lab" id="nav-btn-chaos-lab" type="button">
+                3. Chaos &amp; Load Lab (8 Cenários)
+            </button>
+            <button class="nav-view-btn" data-target-view="view-observability" id="nav-btn-observability" type="button">
+                4. Tracing W3C &amp; Prometheus
+            </button>
+        </nav>
+
         <div class="topbar-actions">
             <div class="engine-indicator" id="sse-status-pill">
                 <span class="dot-live" id="sse-dot"></span>
-                <span id="sse-status-text">SSE Stream: Conectado</span>
+                <span id="sse-status-text">SSE: Conectado</span>
             </div>
-            <a class="btn" href="/metrics" target="_blank" rel="noopener" id="btn-open-prometheus">Prometheus /metrics</a>
             <button class="btn" id="btn-refresh-now" type="button">Atualizar</button>
             <button class="btn btn-primary" id="btn-open-new-queue" type="button">+ Nova Fila</button>
         </div>
@@ -42,9 +58,9 @@
             </div>
         </aside>
 
-        <!-- Main Operational View -->
+        <!-- Main SPA Content Area -->
         <main class="main-content">
-            <!-- Active Queue Summary & Flow Controls -->
+            <!-- Shared Queue Control Header (Always visible for active queue context) -->
             <section class="panel" aria-labelledby="active-queue-heading">
                 <div class="panel-header">
                     <div class="panel-title-group">
@@ -55,7 +71,7 @@
                             <span class="badge badge-dispatching" id="selected-queue-hmac-badge">HMAC-SHA256</span>
                         </h2>
                         <p class="panel-description" id="selected-queue-subtitle">
-                            Controle de vazão via Token Bucket, concorrência via Semáforo, Circuit Breaker automático e assinatura HMAC-SHA256.
+                            Token Bucket (λ), Semáforo de Concorrência (L), Circuit Breaker, Escalonamento por Prioridade e Retry-After Cooperativo.
                         </p>
                     </div>
                     <div class="btn-group">
@@ -114,25 +130,157 @@
                 </div>
             </section>
 
-            <!-- Architectural Lab: Scenarios + Two-Phase Backoff Visualizer -->
-            <div class="arch-split">
+            <!-- =================================================================== -->
+            <!-- VIEW 1: CONTROL PLANE & TASKS/TOMBSTONES EXPLORER                   -->
+            <!-- =================================================================== -->
+            <div class="spa-view active" id="view-control-plane">
+                <section class="panel" aria-labelledby="tasks-explorer-heading">
+                    <div class="panel-header">
+                        <div class="panel-title-group">
+                            <h2 id="tasks-explorer-heading">Explorador de Tasks, Prioridades, Tentativas &amp; Tombstones</h2>
+                            <p class="panel-description">
+                                Ordenado por <code>priority DESC, scheduleTimeMs ASC</code>. Clique em "Inspecionar" para abrir o Waterfall de spans W3C e respostas HTTP.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="filter-tabs" role="tablist">
+                        <button class="tab-btn active" data-state="" id="tab-filter-all" type="button">TODAS</button>
+                        <button class="tab-btn" data-state="SCHEDULED" id="tab-filter-scheduled" type="button">SCHEDULED</button>
+                        <button class="tab-btn" data-state="DISPATCHING" id="tab-filter-dispatching" type="button">DISPATCHING</button>
+                        <button class="tab-btn" data-state="SUCCEEDED" id="tab-filter-succeeded" type="button">SUCCEEDED</button>
+                        <button class="tab-btn" data-state="DEAD_LETTER" id="tab-filter-dlq" type="button">DEAD_LETTER (DLQ)</button>
+                        <button class="tab-btn" data-state="CANCELED" id="tab-filter-canceled" type="button">CANCELED</button>
+                        <button class="tab-btn" data-state="TOMBSTONES" id="tab-filter-tombstones" type="button">TOMBSTONES (Deduplicação)</button>
+                    </div>
+
+                    <div class="table-wrap">
+                        <table class="data-table" id="tasks-table">
+                            <thead id="tasks-table-head">
+                                <tr>
+                                    <th>Task Name (ID)</th>
+                                    <th>Prioridade</th>
+                                    <th>Estado</th>
+                                    <th>Destino HTTP</th>
+                                    <th>Tentativas</th>
+                                    <th>Trace ID (W3C)</th>
+                                    <th>Schedule / ETA</th>
+                                    <th>Último Status / Erro</th>
+                                    <th>Ações</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tasks-table-body">
+                                <tr>
+                                    <td colspan="9" class="empty-state">Nenhuma task encontrada nesta visão.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <section class="panel" aria-labelledby="worker-feed-heading">
+                    <div class="panel-header">
+                        <div class="panel-title-group">
+                            <h2 id="worker-feed-heading">Telemetria Zero-Trust do Worker HTTP &amp; Webhook DLQ</h2>
+                            <p class="panel-description">
+                                Entregas recebidas por <code>/api/v1/mock-worker</code> e <code>/api/v1/mock-dlq-webhook</code> com validação <code>HMAC-SHA256</code>.
+                            </p>
+                        </div>
+                        <button class="btn btn-sm" id="btn-clear-worker-logs" type="button">Limpar Log do Worker</button>
+                    </div>
+                    <div class="feed-list" id="worker-feed-container">
+                        <div class="empty-state">Nenhuma entrega registrada pelo Mock Worker ainda.</div>
+                    </div>
+                </section>
+            </div>
+
+            <!-- =================================================================== -->
+            <!-- VIEW 2: PIPELINE TOPOLOGY & INTERACTIVE BACKOFF SIMULATOR           -->
+            <!-- =================================================================== -->
+            <div class="spa-view" id="view-architecture-pipeline">
+                <section class="panel" aria-labelledby="pipeline-topology-heading">
+                    <div class="panel-header">
+                        <div class="panel-title-group">
+                            <h2 id="pipeline-topology-heading">Topologia do Pipeline de Execução da Fila Ativa</h2>
+                            <p class="panel-description">
+                                Veja como cada componente arquitetural (ADR-001 a ADR-006) atua em sequência sobre as tasks da fila selecionada.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="pipeline-stages" id="pipeline-stages-container"></div>
+                </section>
+
+                <div class="arch-split">
+                    <section class="panel" aria-labelledby="backoff-curve-heading">
+                        <div class="panel-header">
+                            <div class="panel-title-group">
+                                <h2 id="backoff-curve-heading">Curva de Backoff de 2 Fases (<code>maxDoublings</code>) da Fila</h2>
+                                <p class="panel-description" id="backoff-formula-summary">
+                                    Fase Exponencial (Teal) dobra até maxDoublings; Fase Linear (Amber) soma passo constante até maxBackoff.
+                                </p>
+                            </div>
+                        </div>
+                        <div class="backoff-steps" id="backoff-curve-container"></div>
+                    </section>
+
+                    <section class="panel" aria-labelledby="backoff-sim-heading">
+                        <div class="panel-header">
+                            <div class="panel-title-group">
+                                <h2 id="backoff-sim-heading">Calculadora Interativa de Backoff &amp; Fail-Fast</h2>
+                                <p class="panel-description">
+                                    Simule alterações nos parâmetros de retry e aplique diretamente na fila ativa.
+                                </p>
+                            </div>
+                        </div>
+                        <div class="form-grid">
+                            <div class="form-field">
+                                <label for="sim-min-backoff">minBackoffMs (ms)</label>
+                                <input type="number" id="sim-min-backoff" value="1000" min="50">
+                            </div>
+                            <div class="form-field">
+                                <label for="sim-max-backoff">maxBackoffMs (ms)</label>
+                                <input type="number" id="sim-max-backoff" value="16000" min="100">
+                            </div>
+                            <div class="form-field">
+                                <label for="sim-max-doublings">maxDoublings (Exp → Linear)</label>
+                                <input type="number" id="sim-max-doublings" value="2" min="0" max="20">
+                            </div>
+                            <div class="form-field">
+                                <label for="sim-max-attempts">maxAttempts</label>
+                                <input type="number" id="sim-max-attempts" value="5" min="1" max="25">
+                            </div>
+                        </div>
+                        <div class="backoff-steps" id="sim-backoff-preview" style="margin-top: 12px;"></div>
+                        <div style="margin-top: 12px; display: flex; justify-content: flex-end;">
+                            <button class="btn btn-primary" id="btn-apply-sim-backoff" type="button">
+                                Aplicar Curva na Fila Ativa
+                            </button>
+                        </div>
+                    </section>
+                </div>
+            </div>
+
+            <!-- =================================================================== -->
+            <!-- VIEW 3: CHAOS ENGINEERING & LOAD LAB (8 ARCHITECTURAL SCENARIOS)    -->
+            <!-- =================================================================== -->
+            <div class="spa-view" id="view-chaos-lab">
                 <section class="panel" aria-labelledby="lab-scenarios-heading">
                     <div class="panel-header">
                         <div class="panel-title-group">
-                            <h2 id="lab-scenarios-heading">Laboratório de Cenários Arquiteturais</h2>
+                            <h2 id="lab-scenarios-heading">Laboratório de Engenharia de Caos &amp; Cenários Arquiteturais</h2>
                             <p class="panel-description">
-                                Dispare cenários reais contra o Mock Worker embutido para observar cada padrão de arquitetura em ação.
+                                Execute experimentos reais em 1 clique para comprovar cada ADR na prática (acompanhe os eventos SSE abaixo).
                             </p>
                         </div>
                     </div>
                     <div class="scenario-grid">
                         <button class="scenario-btn" id="btn-scenario-success" type="button">
                             <div class="scenario-btn-title">
-                                <span>1. Push + HMAC + W3C Trace</span>
+                                <span>1. Push Zero-Trust + W3C Trace</span>
                                 <span class="badge badge-succeeded">200 OK</span>
                             </div>
                             <div class="scenario-btn-desc">
-                                Dispara task assinada com HMAC-SHA256 e propaga <code>traceparent</code> W3C até o worker.
+                                Dispara task assinada com <code>HMAC-SHA256</code> e propaga <code>traceparent</code> W3C até o worker.
                             </div>
                         </button>
 
@@ -146,122 +294,127 @@
                             </div>
                         </button>
 
-                        <button class="scenario-btn" id="btn-scenario-dlq" type="button">
+                        <button class="scenario-btn" id="btn-scenario-retry-after" type="button">
                             <div class="scenario-btn-title">
-                                <span>3. Esgotar Retries → DLQ</span>
-                                <span class="badge badge-dead_letter">HTTP 500</span>
+                                <span>3. HTTP 429 + Retry-After: 4s</span>
+                                <span class="badge badge-paused">Backpressure</span>
                             </div>
                             <div class="scenario-btn-desc">
-                                Falha em todas as tentativas até mover para <code>DEAD_LETTER</code> e disparar o Webhook de DLQ.
+                                Worker responde <code>429 Too Many Requests</code> com header <code>Retry-After: 4</code> (sobrescreve o backoff curto!).
+                            </div>
+                        </button>
+
+                        <button class="scenario-btn" id="btn-scenario-priority-batch" type="button">
+                            <div class="scenario-btn-title">
+                                <span>4. Prioridade sob Contenção</span>
+                                <span class="badge badge-dispatching">Batch 6x</span>
+                            </div>
+                            <div class="scenario-btn-desc">
+                                Envia lote (<code>/tasks/batch</code>) com 4 tasks <code>LOW (-10)</code> lentas e 2 <code>CRITICAL (20)</code> que furam a fila!
+                            </div>
+                        </button>
+
+                        <button class="scenario-btn" id="btn-scenario-circuit-trip" type="button">
+                            <div class="scenario-btn-title">
+                                <span>5. Abrir Circuit Breaker</span>
+                                <span class="badge badge-dead_letter">CB → OPEN</span>
+                            </div>
+                            <div class="scenario-btn-desc">
+                                Dispara lote de falhas 503 até atingir <code>failureThreshold</code> e abrir o disjuntor (protegendo a fila!).
                             </div>
                         </button>
 
                         <button class="scenario-btn" id="btn-scenario-tombstone" type="button">
                             <div class="scenario-btn-title">
-                                <span>4. Colisão de Tombstone</span>
+                                <span>6. Colisão de Tombstone</span>
                                 <span class="badge badge-paused">409 Conflict</span>
                             </div>
                             <div class="scenario-btn-desc">
-                                Envia 2 vezes o mesmo ID determinístico para demonstrar a barreira de deduplicação na ingestão.
+                                Envia 2 vezes o mesmo ID determinístico para comprovar a barreira de deduplicação na ingestão.
+                            </div>
+                        </button>
+
+                        <button class="scenario-btn" id="btn-scenario-dlq" type="button">
+                            <div class="scenario-btn-title">
+                                <span>7. Esgotar Retries → DLQ</span>
+                                <span class="badge badge-dead_letter">DLQ Hook</span>
+                            </div>
+                            <div class="scenario-btn-desc">
+                                Falha em todas as tentativas até mover para <code>DEAD_LETTER</code> e acionar o Webhook de DLQ.
                             </div>
                         </button>
 
                         <button class="scenario-btn" id="btn-scenario-delayed" type="button">
                             <div class="scenario-btn-title">
-                                <span>5. Delayed Task (+15s)</span>
+                                <span>8. Delayed Task (+20s)</span>
                                 <span class="badge badge-scheduled">scheduleTime</span>
                             </div>
                             <div class="scenario-btn-desc">
-                                Agenda uma task para 15 segundos no futuro (você pode forçar o disparo com o botão <code>:run</code>).
-                            </div>
-                        </button>
-
-                        <button class="scenario-btn" id="btn-scenario-burst" type="button">
-                            <div class="scenario-btn-title">
-                                <span>6. Burst &amp; Lei de Little (8x)</span>
-                                <span class="badge badge-dispatching">delay=900ms</span>
-                            </div>
-                            <div class="scenario-btn-desc">
-                                Enfileira 8 tasks simultâneas com 900ms de duração para ver o Semáforo e Token Bucket atuando.
+                                Agenda uma task para 20 segundos no futuro (teste o botão <code>:run</code> na Visão 1 para forçar).
                             </div>
                         </button>
                     </div>
                 </section>
 
-                <section class="panel" aria-labelledby="backoff-curve-heading">
+                <section class="panel" aria-labelledby="sse-console-heading">
                     <div class="panel-header">
                         <div class="panel-title-group">
-                            <h2 id="backoff-curve-heading">Curva de Backoff de 2 Fases (<code>maxDoublings</code>)</h2>
-                            <p class="panel-description" id="backoff-formula-summary">
-                                Fase Exponencial (Teal) dobra até maxDoublings; Fase Linear (Amber) soma passo constante até maxBackoff.
+                            <h2 id="sse-console-heading">Stream de Eventos em Tempo Real (Server-Sent Events `/api/v1/events/stream`)</h2>
+                            <p class="panel-description">
+                                Eventos emitidos instantaneamente pelo <code>VortexEventHub</code> conforme as tasks transitam pelo motor.
                             </p>
                         </div>
+                        <button class="btn btn-sm" id="btn-clear-sse-events" type="button">Limpar Console SSE</button>
                     </div>
-                    <div class="backoff-steps" id="backoff-curve-container">
-                        <div class="empty-state">Selecione uma fila para visualizar a curva de retry.</div>
+                    <div class="feed-list" id="sse-events-container">
+                        <div class="empty-state">Aguardando eventos em tempo real do servidor...</div>
                     </div>
                 </section>
             </div>
 
-            <!-- Tasks & Tombstones Explorer -->
-            <section class="panel" aria-labelledby="tasks-explorer-heading">
-                <div class="panel-header">
-                    <div class="panel-title-group">
-                        <h2 id="tasks-explorer-heading">Explorador de Tasks, Tentativas &amp; Tombstones</h2>
-                        <p class="panel-description">
-                            Clique em "Inspecionar" para ver a linha do tempo de tentativas HTTP, <code>traceparent</code> W3C e respostas do worker.
-                        </p>
+            <!-- =================================================================== -->
+            <!-- VIEW 4: W3C DISTRIBUTED TRACING & PROMETHEUS OBSERVABILITY          -->
+            <!-- =================================================================== -->
+            <div class="spa-view" id="view-observability">
+                <section class="panel" aria-labelledby="global-metrics-heading">
+                    <div class="panel-header">
+                        <div class="panel-title-group">
+                            <h2 id="global-metrics-heading">Métricas Globais do Motor (`VortexMetricsRegistry`)</h2>
+                            <p class="panel-description">
+                                Contadores acumulados desde a inicialização da instância e latência média ($W$) dos disparos HTTP.
+                            </p>
+                        </div>
                     </div>
-                </div>
+                    <div class="telemetry-grid" id="global-metrics-grid"></div>
+                </section>
 
-                <div class="filter-tabs" role="tablist">
-                    <button class="tab-btn active" data-state="" id="tab-filter-all" type="button">TODAS</button>
-                    <button class="tab-btn" data-state="SCHEDULED" id="tab-filter-scheduled" type="button">SCHEDULED</button>
-                    <button class="tab-btn" data-state="DISPATCHING" id="tab-filter-dispatching" type="button">DISPATCHING</button>
-                    <button class="tab-btn" data-state="SUCCEEDED" id="tab-filter-succeeded" type="button">SUCCEEDED</button>
-                    <button class="tab-btn" data-state="DEAD_LETTER" id="tab-filter-dlq" type="button">DEAD_LETTER (DLQ)</button>
-                    <button class="tab-btn" data-state="CANCELED" id="tab-filter-canceled" type="button">CANCELED</button>
-                    <button class="tab-btn" data-state="TOMBSTONES" id="tab-filter-tombstones" type="button">TOMBSTONES (Deduplicação)</button>
-                </div>
+                <div class="arch-split">
+                    <section class="panel" aria-labelledby="recent-spans-heading">
+                        <div class="panel-header">
+                            <div class="panel-title-group">
+                                <h2 id="recent-spans-heading">Spans Recentes de Disparo HTTP (W3C `traceparent`)</h2>
+                                <p class="panel-description">
+                                    Cada tentativa gera um novo <code>span-id</code> filho preservando o <code>trace-id</code> original da ingestão.
+                                </p>
+                            </div>
+                        </div>
+                        <div class="feed-list" id="recent-attempts-container"></div>
+                    </section>
 
-                <div class="table-wrap">
-                    <table class="data-table" id="tasks-table">
-                        <thead id="tasks-table-head">
-                            <tr>
-                                <th>Task Name (ID)</th>
-                                <th>Estado</th>
-                                <th>Destino HTTP</th>
-                                <th>Tentativas</th>
-                                <th>Trace ID (W3C)</th>
-                                <th>Schedule / ETA</th>
-                                <th>Último Status / Erro</th>
-                                <th>Ações</th>
-                            </tr>
-                        </thead>
-                        <tbody id="tasks-table-body">
-                            <tr>
-                                <td colspan="8" class="empty-state">Nenhuma task encontrada nesta visão.</td>
-                            </tr>
-                        </tbody>
-                    </table>
+                    <section class="panel" aria-labelledby="prometheus-raw-heading">
+                        <div class="panel-header">
+                            <div class="panel-title-group">
+                                <h2 id="prometheus-raw-heading">Exposição Nativa Prometheus (`GET /metrics`)</h2>
+                                <p class="panel-description">
+                                    Formato oficial <code>text/plain; version=0.0.4</code> pronto para scraping.
+                                </p>
+                            </div>
+                            <a class="btn btn-sm" href="/metrics" target="_blank" rel="noopener">Abrir /metrics</a>
+                        </div>
+                        <pre class="code-block" id="prometheus-raw-box">Carregando /metrics...</pre>
+                    </section>
                 </div>
-            </section>
-
-            <!-- Live Mock Worker & DLQ Webhook Telemetry Feed -->
-            <section class="panel" aria-labelledby="worker-feed-heading">
-                <div class="panel-header">
-                    <div class="panel-title-group">
-                        <h2 id="worker-feed-heading">Telemetria Zero-Trust do Worker HTTP &amp; Webhook DLQ</h2>
-                        <p class="panel-description">
-                            Validação criptográfica <code>HMAC-SHA256</code> e propagação de Distributed Tracing <code>traceparent</code> nas entregas recebidas.
-                        </p>
-                    </div>
-                    <button class="btn btn-sm" id="btn-clear-worker-logs" type="button">Limpar Log do Worker</button>
-                </div>
-                <div class="feed-list" id="worker-feed-container">
-                    <div class="empty-state">Nenhuma entrega registrada pelo Mock Worker ainda. Dispare um cenário acima!</div>
-                </div>
-            </section>
+            </div>
         </main>
     </div>
 
@@ -307,6 +460,10 @@
                         <input type="number" min="0" max="20" id="input-max-doublings" value="2" required>
                     </div>
                     <div class="form-field">
+                        <label for="input-non-retryable">nonRetryableStatusCodes (CSV ex: 400,422)</label>
+                        <input type="text" id="input-non-retryable" placeholder="Vazio = tenta todos (padrão GCP)">
+                    </div>
+                    <div class="form-field">
                         <label for="input-tombstone-ttl">tombstoneTtlMs (Janela Deduplicação ms)</label>
                         <input type="number" min="0" id="input-tombstone-ttl" value="3600000" required>
                     </div>
@@ -318,8 +475,8 @@
                         <label for="input-cb-open-ms">Circuit Breaker openDurationMs (ms)</label>
                         <input type="number" min="500" id="input-cb-open-ms" value="12000" required>
                     </div>
-                    <div class="form-field full">
-                        <label for="input-hmac-secret">HMAC-SHA256 Signing Secret (Zero-Trust Push)</label>
+                    <div class="form-field">
+                        <label for="input-hmac-secret">HMAC-SHA256 Signing Secret</label>
                         <input type="text" id="input-hmac-secret" placeholder="ex: vortex-hmac-secret-2026">
                     </div>
                     <div class="form-field full">
@@ -347,6 +504,15 @@
                     <div class="form-field">
                         <label for="input-task-name">Task Name / ID (Opcional — ativa Tombstone)</label>
                         <input type="text" id="input-task-name" placeholder="Vazio = gera UUID automático">
+                    </div>
+                    <div class="form-field">
+                        <label for="input-task-priority">Prioridade sob Contenção</label>
+                        <select id="input-task-priority">
+                            <option value="20">CRITICAL (20) — Fura fila imediato</option>
+                            <option value="10">HIGH (10) — Alta prioridade</option>
+                            <option value="0" selected>NORMAL (0) — Padrão</option>
+                            <option value="-10">LOW (-10) — Background / Batch</option>
+                        </select>
                     </div>
                     <div class="form-field">
                         <label for="input-task-delay">Atraso Inicial (delaySeconds)</label>
@@ -383,11 +549,11 @@
         </div>
     </div>
 
-    <!-- Modal: Task Details & Attempts History Inspector -->
+    <!-- Modal: Task Details & Attempts Waterfall Inspector -->
     <div class="modal-backdrop" id="modal-inspector">
         <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-inspector-title">
             <div class="modal-header">
-                <h3 id="modal-inspector-title">Histórico de Execuções da Task</h3>
+                <h3 id="modal-inspector-title">Waterfall de Execuções &amp; Spans W3C da Task</h3>
                 <button class="btn btn-sm" id="btn-close-inspector-modal" type="button">Fechar</button>
             </div>
             <div id="inspector-content"></div>

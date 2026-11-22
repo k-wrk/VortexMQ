@@ -51,13 +51,18 @@ data class RateLimits(
 }
 
 /**
- * Configuração de resiliência e retentativas (Exponential Backoff de duas fases estilo GCP Cloud Tasks).
+ * Configuração de resiliência e retentativas (Exponential Backoff de duas fases estilo GCP Cloud Tasks
+ * + Fail-Fast opcional via `nonRetryableStatusCodes`).
  *
  * @property maxAttempts Número máximo de tentativas (incluindo a primeira execução). Use -1 para tentativas ilimitadas.
  * @property maxRetryDurationMs Tempo máximo (em ms) permitido desde a 1ª tentativa. Null = sem limite de tempo total.
  * @property minBackoffMs Tempo mínimo de espera após a 1ª falha (em ms).
  * @property maxBackoffMs Teto máximo do tempo de espera entre tentativas (em ms).
  * @property maxDoublings Número máximo de vezes que o backoff dobra exponencialmente antes de crescer linearmente.
+ * @property nonRetryableStatusCodes Lista opcional de códigos HTTP (ex: [400, 404, 422]) que vão direto para a DLQ
+ *   sem gastar retentativas (Fail-Fast). Padrão vazio `[]` preserva o comportamento estrito do GCP Cloud Tasks.
+ * @property respectRetryAfterHeader Se true, quando o worker retorna `Retry-After` (ex: em HTTP 429 ou 503),
+ *   usa `max(calculatedBackoff, retryAfterHeader)` como atraso até o próximo agendamento.
  */
 @Serializable
 data class RetryConfig(
@@ -65,7 +70,9 @@ data class RetryConfig(
     val maxRetryDurationMs: Long? = null,
     val minBackoffMs: Long = 1_000L,
     val maxBackoffMs: Long = 300_000L,
-    val maxDoublings: Int = 4
+    val maxDoublings: Int = 4,
+    val nonRetryableStatusCodes: List<Int> = emptyList(),
+    val respectRetryAfterHeader: Boolean = true
 ) {
     init {
         require(maxAttempts == -1 || maxAttempts >= 1) { "maxAttempts deve ser -1 (ilimitado) ou >= 1" }

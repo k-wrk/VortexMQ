@@ -88,6 +88,7 @@ class SqliteTaskRepository(
                     it[targetUrl] = task.httpRequest.url
                     it[headersJson] = json.encodeToString(task.httpRequest.headers)
                     it[body] = task.httpRequest.body
+                    it[priority] = task.priority
                     it[scheduleTimeMs] = task.scheduleTimeMs
                     it[dispatchDeadlineMs] = task.dispatchDeadlineMs
                     it[traceparent] = task.traceparent
@@ -128,6 +129,7 @@ class SqliteTaskRepository(
                 TasksTable.selectAll()
                     .where { condition }
                     .orderBy(
+                        TasksTable.priority to SortOrder.DESC,
                         TasksTable.scheduleTimeMs to SortOrder.ASC,
                         TasksTable.createdAtMs to SortOrder.DESC
                     )
@@ -136,6 +138,11 @@ class SqliteTaskRepository(
             }
         }
 
+    /**
+     * Adquire atomicamente (Claim + Lease) a próxima task elegível da fila (`state = SCHEDULED` e `scheduleTimeMs <= nowMs`),
+     * ordenando primeiro por **`priority DESC`** (tasks críticas/altas furam a fila do backlog sob contenção) e depois por
+     * `scheduleTimeMs ASC, createdAtMs ASC`.
+     */
     override fun claimNextDueTask(
         queueName: String,
         nowMs: Long,
@@ -148,7 +155,11 @@ class SqliteTaskRepository(
                         (TasksTable.state eq TaskState.SCHEDULED.name) and
                         (TasksTable.scheduleTimeMs lessEq nowMs)
                 }
-                .orderBy(TasksTable.scheduleTimeMs to SortOrder.ASC, TasksTable.createdAtMs to SortOrder.ASC)
+                .orderBy(
+                    TasksTable.priority to SortOrder.DESC,
+                    TasksTable.scheduleTimeMs to SortOrder.ASC,
+                    TasksTable.createdAtMs to SortOrder.ASC
+                )
                 .limit(1)
                 .singleOrNull()
                 ?: return@transaction null
@@ -521,6 +532,7 @@ class SqliteTaskRepository(
                 headers = headersMap,
                 body = this[TasksTable.body]
             ),
+            priority = this[TasksTable.priority],
             scheduleTimeMs = this[TasksTable.scheduleTimeMs],
             dispatchDeadlineMs = this[TasksTable.dispatchDeadlineMs],
             traceparent = this[TasksTable.traceparent],
