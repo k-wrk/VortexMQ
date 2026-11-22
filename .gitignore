@@ -205,3 +205,10 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Gradle & Local SQLite Runtime Files
+.gradle/
+build/
+*.db
+*.db-wal
+*.db-shm

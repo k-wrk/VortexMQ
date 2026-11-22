@@ -1,0 +1,74 @@
+package com.vortexmq.api.dto
+
+import com.vortexmq.domain.model.DeadLetterConfig
+import com.vortexmq.domain.model.HttpRequestSpec
+import com.vortexmq.domain.model.Queue
+import com.vortexmq.domain.model.QueueStats
+import com.vortexmq.domain.model.RateLimits
+import com.vortexmq.domain.model.RetryConfig
+import com.vortexmq.domain.model.Task
+import com.vortexmq.domain.model.TaskAttempt
+import com.vortexmq.domain.policy.BackoffStepPreview
+import com.vortexmq.port.TombstoneInfo
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class CreateQueueRequest(
+    val name: String,
+    val rateLimits: RateLimits = RateLimits(),
+    val retryConfig: RetryConfig = RetryConfig(),
+    val deadLetterConfig: DeadLetterConfig = DeadLetterConfig(),
+    val tombstoneTtlMs: Long = 3_600_000L
+)
+
+@Serializable
+data class UpdateQueueRequest(
+    val rateLimits: RateLimits? = null,
+    val retryConfig: RetryConfig? = null,
+    val deadLetterConfig: DeadLetterConfig? = null,
+    val tombstoneTtlMs: Long? = null
+)
+
+@Serializable
+data class QueueResponse(
+    val queue: Queue,
+    val stats: QueueStats,
+    val backoffSchedulePreview: List<BackoffStepPreview>,
+    val activeTombstonesCount: Int = 0
+)
+
+@Serializable
+data class CreateTaskRequest(
+    val name: String? = null,
+    val scheduleTimeMs: Long? = null,
+    val delaySeconds: Long? = null,
+    val dispatchDeadlineMs: Long = 30_000L,
+    val httpRequest: HttpRequestSpec
+)
+
+@Serializable
+data class TaskDetailResponse(
+    val task: Task,
+    val attempts: List<TaskAttempt>
+)
+
+@Serializable
+data class BulkOperationResponse(
+    val queueName: String,
+    val affectedCount: Int,
+    val message: String
+)
+
+@Serializable
+data class QueueTombstonesResponse(
+    val queueName: String,
+    val tombstones: List<TombstoneInfo>
+)
+
+@Serializable
+data class ApiErrorResponse(
+    val error: String,
+    val code: Int,
+    val message: String,
+    val timestampMs: Long = System.currentTimeMillis()
+)
