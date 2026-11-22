@@ -1,5 +1,5 @@
 const state = {
-    activeView: "view-control-plane",
+    activeView: "view-overview",
     queues: [],
     selectedQueueName: null,
     selectedFilterState: "",
@@ -9,7 +9,6 @@ const state = {
     workerLogs: [],
     sseEvents: [],
     globalMetrics: null,
-    recentAttempts: [],
     prometheusText: ""
 };
 
@@ -27,7 +26,7 @@ function showToast(message, isError = false) {
     el.className = `toast ${isError ? "error" : ""}`;
     el.textContent = message;
     container.appendChild(el);
-    setTimeout(() => el.remove(), 4400);
+    setTimeout(() => el.remove(), 4200);
 }
 
 async function apiFetch(path, options = {}) {
@@ -38,7 +37,7 @@ async function apiFetch(path, options = {}) {
     const text = await res.text();
     const data = text ? JSON.parse(text) : null;
     if (!res.ok) {
-        const msg = (data && data.message) ? `[HTTP ${res.status}] ${data.message}` : `Erro HTTP ${res.status}`;
+        const msg = (data && data.message) ? `[HTTP ${res.status}] ${data.message}` : `HTTP Error ${res.status}`;
         throw new Error(msg);
     }
     return data;
@@ -55,9 +54,9 @@ function formatRelativeTime(targetMs) {
     if (!targetMs) return "—";
     const diff = targetMs - Date.now();
     const timeStr = new Date(targetMs).toLocaleTimeString("pt-BR", { hour12: false });
-    if (Math.abs(diff) < 800) return `agora (${timeStr})`;
-    if (diff > 0) return `em ${formatDurationMs(diff)} (${timeStr})`;
-    return `há ${formatDurationMs(-diff)} (${timeStr})`;
+    if (Math.abs(diff) < 800) return `now (${timeStr})`;
+    if (diff > 0) return `in ${formatDurationMs(diff)} (${timeStr})`;
+    return `${formatDurationMs(-diff)} ago (${timeStr})`;
 }
 
 function shortTraceId(traceparent) {
@@ -76,11 +75,18 @@ function formatPriorityBadge(priority) {
     return `<span class="badge badge-dispatching">NORMAL (${priority})</span>`;
 }
 
+function getActiveQueueItem() {
+    return state.queues.find(q => q.queue.name === state.selectedQueueName) || null;
+}
+
 async function loadAllData() {
     try {
-        const queues = await apiFetch("/api/v1/queues");
+        const [queues, metricsJson] = await Promise.all([
+            apiFetch("/api/v1/queues"),
+            apiFetch("/api/v1/metrics").catch(() => null)
+        ]);
         state.queues = queues;
-        document.getElementById("total-queues-badge").textContent = String(queues.length);
+        if (metricsJson) state.globalMetrics = metricsJson;
 
         if (!state.selectedQueueName && queues.length > 0) {
             state.selectedQueueName = queues[0].queue.name;
@@ -88,8 +94,9 @@ async function loadAllData() {
             state.selectedQueueName = queues.length > 0 ? queues[0].queue.name : null;
         }
 
-        renderSidebarQueues();
-        renderActiveQueueSummary();
+        renderQueueSelectDropdown();
+        renderTopStatusStrip();
+        renderOverviewBento();
 
         if (state.selectedQueueName) {
             if (state.selectedFilterState === "TOMBSTONES") {
@@ -106,337 +113,406 @@ async function loadAllData() {
         state.workerLogs = await apiFetch("/api/v1/mock-worker/logs");
         renderWorkerFeed();
 
-        if (state.activeView === "view-architecture-pipeline") {
-            renderPipelineTopology();
-        } else if (state.activeView === "view-observability") {
-            await loadObservabilityViewData();
+        if (state.activeView === "view-logs") {
+            const promText = await fetch("/metrics").then(r => r.text()).catch(() => "");
+            state.prometheusText = promText;
+            const promBox = document.getElementById("prometheus-raw-box");
+            if (promBox && promText) promBox.textContent = promText;
         }
     } catch (err) {
-        console.error("Erro ao carregar dados:", err);
+        console.error("Failed to load data:", err);
     }
 }
 
-async function loadObservabilityViewData() {
-    try {
-        const [metricsJson, recentAttempts, promRes] = await Promise.all([
-            apiFetch("/api/v1/metrics"),
-            apiFetch("/api/v1/attempts/recent?limit=25"),
-            fetch("/metrics").then(r => r.text())
-        ]);
-        state.globalMetrics = metricsJson;
-        state.recentAttempts = recentAttempts;
-        state.prometheusText = promRes;
-        renderObservabilityView();
-    } catch (err) {
-        console.error("Erro ao carregar observabilidade:", err);
-    }
-}
-
-function renderSidebarQueues() {
-    const container = document.getElementById("queue-list-container");
-    if (state.queues.length === 0) {
-        container.innerHTML = `<div class="empty-state">Nenhuma fila criada.</div>`;
-        return;
-    }
-
-    container.innerHTML = state.queues.map(item => {
+function renderQueueSelectDropdown() {
+    const select = document.getElementById("top-queue-select");
+    if (!select) return;
+    select.innerHTML = state.queues.map(item => {
         const q = item.queue;
-        const s = item.stats;
-        const isActive = q.name === state.selectedQueueName;
-        const badgeClass = q.state === "RUNNING" ? "badge-running" : "badge-paused";
-        const cbState = (s.circuitBreaker && s.circuitBreaker.state) || "CLOSED";
-        const cbBadge = cbState === "OPEN"
-            ? `<span class="badge badge-dead_letter">CB:OPEN</span>`
-            : (cbState === "HALF_OPEN" ? `<span class="badge badge-paused">CB:HALF</span>` : "");
-
-        return `
-            <div class="queue-item ${isActive ? "active" : ""}" data-queue-name="${q.name}">
-                <div class="queue-item-header">
-                    <span class="queue-item-name">${q.name}</span>
-                    <span>${cbBadge} <span class="badge ${badgeClass}">${q.state}</span></span>
-                </div>
-                <div class="queue-item-metrics">
-                    <div class="mini-stat">
-                        <span class="mini-stat-label">SCHED</span>
-                        <span class="mini-stat-val">${s.scheduledCount}</span>
-                    </div>
-                    <div class="mini-stat">
-                        <span class="mini-stat-label">VOANDO</span>
-                        <span class="mini-stat-val">${s.inFlightCount}</span>
-                    </div>
-                    <div class="mini-stat">
-                        <span class="mini-stat-label">OK</span>
-                        <span class="mini-stat-val">${s.succeededCount}</span>
-                    </div>
-                    <div class="mini-stat">
-                        <span class="mini-stat-label">DLQ</span>
-                        <span class="mini-stat-val">${s.deadLetterCount}</span>
-                    </div>
-                </div>
-            </div>
-        `;
+        const selected = q.name === state.selectedQueueName ? "selected" : "";
+        return `<option value="${q.name}" ${selected}>${q.name} (${q.state})</option>`;
     }).join("");
-
-    container.querySelectorAll(".queue-item").forEach(el => {
-        el.addEventListener("click", () => {
-            state.selectedQueueName = el.getAttribute("data-queue-name");
-            syncSimulatorInputsWithActiveQueue();
-            loadAllData();
-        });
-    });
 }
 
-function getActiveQueueItem() {
-    return state.queues.find(q => q.queue.name === state.selectedQueueName) || null;
+function renderTopStatusStrip() {
+    const active = getActiveQueueItem();
+    if (!active) return;
+
+    const { queue, stats, activeTombstonesCount } = active;
+    const cb = stats.circuitBreaker || { state: "CLOSED", consecutiveFailures: 0, failureThreshold: 4 };
+    const isRunning = queue.state === "RUNNING" && cb.state !== "OPEN";
+
+    const dot = document.getElementById("strip-status-dot");
+    const statusText = document.getElementById("strip-status-text");
+    const statusSub = document.getElementById("strip-status-sub");
+
+    dot.className = isRunning ? "status-dot-ready" : "status-dot-paused";
+    if (cb.state === "OPEN") {
+        statusText.textContent = "Circuit Open";
+        statusText.className = "status-value paused";
+        statusSub.textContent = "Downstream protection active";
+    } else if (queue.state === "PAUSED") {
+        statusText.textContent = "Paused";
+        statusText.className = "status-value paused";
+        statusSub.textContent = "Ingestion active • Dispatch paused";
+    } else {
+        statusText.textContent = "Ready";
+        statusText.className = "status-value ready";
+        statusSub.textContent = "All systems operational • SSE Live";
+    }
+
+    const hasHmac = Boolean(queue.pushAuthConfig && queue.pushAuthConfig.hmacSecret);
+    document.getElementById("strip-queue-name").textContent = queue.name;
+    document.getElementById("strip-queue-auth").textContent =
+        `${hasHmac ? "HMAC-SHA256 Signed" : "Unsigned"} • SQLite WAL`;
+
+    document.getElementById("strip-backlog-val").textContent =
+        `${stats.scheduledCount} Scheduled • ${stats.succeededCount} OK`;
+    document.getElementById("strip-tombstones-sub").textContent =
+        `${activeTombstonesCount} Active Tombstones • ${stats.deadLetterCount} DLQ`;
+
+    document.getElementById("strip-cb-val").textContent =
+        `CB: ${cb.state} (${cb.consecutiveFailures}/${cb.failureThreshold})`;
+    document.getElementById("strip-inflight-sub").textContent =
+        `In-Flight (L): ${stats.inFlightCount} / ${queue.rateLimits.maxConcurrentDispatches} workers`;
+
+    document.getElementById("strip-rate-val").textContent =
+        `${queue.rateLimits.maxDispatchesPerSecond} dispatches/s`;
+    document.getElementById("strip-tokens-sub").textContent =
+        `Burst Tokens: ${stats.availableTokens.toFixed(1)} / ${queue.rateLimits.maxBurstSize}`;
 }
 
-function renderActiveQueueSummary() {
+function renderOverviewBento() {
     const active = getActiveQueueItem();
     if (!active) return;
 
     const { queue, stats, backoffSchedulePreview, activeTombstonesCount } = active;
-    const cb = stats.circuitBreaker || { state: "CLOSED", consecutiveFailures: 0, failureThreshold: 5 };
+    const cb = stats.circuitBreaker || { state: "CLOSED", consecutiveFailures: 0, failureThreshold: 4 };
+    const hasHmac = Boolean(queue.pushAuthConfig && queue.pushAuthConfig.hmacSecret);
+    const isSpinning = stats.inFlightCount > 0 || stats.dispatchingCount > 0 || stats.scheduledCount > 0;
 
-    document.getElementById("selected-queue-title").textContent = queue.name;
-    const stateBadge = document.getElementById("selected-queue-state-badge");
-    stateBadge.textContent = queue.state;
-    stateBadge.className = `badge ${queue.state === "RUNNING" ? "badge-running" : "badge-paused"}`;
+    // 1. LEFT COLUMN: Pipeline Execution Checklist (7 stages)
+    let healthyStages = 6;
+    if (queue.state === "PAUSED") healthyStages--;
+    if (cb.state === "OPEN") healthyStages--;
+    if (!hasHmac) healthyStages--;
+    const pctComplete = Math.round((healthyStages / 6) * 100);
 
-    const cbBadge = document.getElementById("selected-queue-cb-badge");
-    cbBadge.textContent = `CB: ${cb.state}`;
-    cbBadge.className = `badge ${
-        cb.state === "CLOSED" ? "badge-succeeded" : (cb.state === "HALF_OPEN" ? "badge-paused" : "badge-dead_letter")
-    }`;
+    document.getElementById("checklist-pct-label").textContent = `${pctComplete}% Complete`;
+    document.getElementById("checklist-progress-bar").style.width = `${pctComplete}%`;
 
-    const hmacBadge = document.getElementById("selected-queue-hmac-badge");
-    const hasHmac = queue.pushAuthConfig && queue.pushAuthConfig.hmacSecret;
-    hmacBadge.textContent = hasHmac ? "HMAC-SHA256 ATIVO" : "SEM HMAC";
-    hmacBadge.className = `badge ${hasHmac ? "badge-dispatching" : "badge-canceled"}`;
+    const stages = [
+        {
+            title: "1. Tombstone Deduplication Gate",
+            sub: `${activeTombstonesCount} active tombstones • TTL ${formatDurationMs(queue.tombstoneTtlMs)}`,
+            status: "ok",
+            icon: `<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 12l2 2 4-4"/>`
+        },
+        {
+            title: "2. Priority & ETA Scheduler",
+            sub: `ORDER BY priority DESC, schedule_time ASC (${stats.scheduledCount} queued)`,
+            status: stats.scheduledCount > 0 ? "spin" : "ok",
+            icon: `<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>`
+        },
+        {
+            title: "3. Queue Circuit Breaker",
+            sub: `State: ${cb.state} • Failures: ${cb.consecutiveFailures}/${cb.failureThreshold}`,
+            status: cb.state === "CLOSED" ? "ok" : (cb.state === "HALF_OPEN" ? "spin" : "warn"),
+            icon: `<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>`
+        },
+        {
+            title: "4. Token Bucket & Semaphore (L = λ × W)",
+            sub: `Rate: ${queue.rateLimits.maxDispatchesPerSecond}/s • In-Flight: ${stats.inFlightCount}/${queue.rateLimits.maxConcurrentDispatches}`,
+            status: stats.inFlightCount > 0 ? "spin" : "ok",
+            icon: `<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`
+        },
+        {
+            title: "5. Zero-Trust HMAC-SHA256 & W3C Trace",
+            sub: hasHmac ? "Cryptographic signing & Child Spans active" : "HMAC signing disabled on queue",
+            status: hasHmac ? "ok" : "warn",
+            icon: `<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`
+        },
+        {
+            title: "6. Two-Phase Backoff & Retry-After",
+            sub: `maxDoublings=${queue.retryConfig.maxDoublings} • Cooperative 429/503 enabled`,
+            status: "ok",
+            icon: `<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>`
+        },
+        {
+            title: "7. Lease Reaper & Dead Letter Queue",
+            sub: `Succeeded: ${stats.succeededCount} • DLQ: ${stats.deadLetterCount} tasks`,
+            status: stats.deadLetterCount > 0 ? "warn" : (isSpinning ? "spin" : "ok"),
+            icon: `<polygon points="5 3 19 12 5 21 5 3"/>`
+        }
+    ];
 
-    const pauseBtn = document.getElementById("btn-toggle-pause-queue");
-    pauseBtn.textContent = queue.state === "RUNNING" ? "Pausar Fila (:pause)" : "Retomar Fila (:resume)";
-
-    // Token Bucket Meter
-    document.getElementById("metric-rate-val").textContent = `${queue.rateLimits.maxDispatchesPerSecond} /s`;
-    document.getElementById("metric-tokens-sub").textContent =
-        `Tokens prontos: ${stats.availableTokens.toFixed(1)} / ${queue.rateLimits.maxBurstSize}`;
-    const tokenPct = Math.min(100, Math.round((stats.availableTokens / queue.rateLimits.maxBurstSize) * 100));
-    document.getElementById("meter-token-bucket").style.width = `${tokenPct}%`;
-
-    // Concurrency Meter (Little's Law)
-    document.getElementById("metric-inflight-val").textContent =
-        `${stats.inFlightCount} / ${queue.rateLimits.maxConcurrentDispatches}`;
-    document.getElementById("metric-concurrency-sub").textContent =
-        `DISPATCHING no DB: ${stats.dispatchingCount}`;
-    const concPct = Math.min(100, Math.round((stats.inFlightCount / queue.rateLimits.maxConcurrentDispatches) * 100));
-    document.getElementById("meter-concurrency").style.width = `${concPct}%`;
-
-    // Circuit Breaker Metric Box
-    document.getElementById("metric-cb-state-val").textContent = cb.state;
-    if (cb.state === "OPEN" && cb.openUntilMs) {
-        document.getElementById("metric-cb-failures-sub").textContent =
-            `Reabre p/ HALF_OPEN ${formatRelativeTime(cb.openUntilMs)}`;
-    } else {
-        document.getElementById("metric-cb-failures-sub").textContent =
-            `Falhas seguidas: ${cb.consecutiveFailures} / ${cb.failureThreshold}`;
-    }
-
-    // Counts
-    document.getElementById("metric-scheduled-val").textContent = String(stats.scheduledCount);
-    document.getElementById("metric-next-eta-sub").textContent =
-        stats.nextScheduledAtMs ? `Próxima: ${formatRelativeTime(stats.nextScheduledAtMs)}` : "Fila sem espera";
-
-    document.getElementById("metric-succeeded-val").textContent = String(stats.succeededCount);
-    document.getElementById("metric-tombstones-sub").textContent =
-        `Tombstones ativas: ${activeTombstonesCount} (TTL ${formatDurationMs(queue.tombstoneTtlMs)})`;
-
-    document.getElementById("metric-dlq-val").textContent = String(stats.deadLetterCount);
-    document.getElementById("metric-retry-sub").textContent =
-        `maxAttempts: ${queue.retryConfig.maxAttempts === -1 ? "∞" : queue.retryConfig.maxAttempts} | maxDoublings: ${queue.retryConfig.maxDoublings}`;
-
-    renderBackoffCurve(queue, backoffSchedulePreview, "backoff-curve-container");
-}
-
-function renderBackoffCurve(queue, steps, containerId) {
-    const container = document.getElementById(containerId);
-    if (!container) return;
-    const rc = queue.retryConfig;
-    const summaryEl = document.getElementById("backoff-formula-summary");
-    if (summaryEl && containerId === "backoff-curve-container") {
-        summaryEl.textContent =
-            `minBackoff=${formatDurationMs(rc.minBackoffMs)} • maxBackoff=${formatDurationMs(rc.maxBackoffMs)} • maxDoublings=${rc.maxDoublings} • maxAttempts=${rc.maxAttempts}`;
-    }
-
-    if (!steps || steps.length === 0) {
-        container.innerHTML = `<div class="empty-state">Sem retentativas configuradas (maxAttempts = 1).</div>`;
-        return;
-    }
-
-    const maxDelay = Math.max(...steps.map(s => s.baseDelayMs), 1);
-
-    container.innerHTML = steps.map(step => {
-        const heightPx = Math.max(8, Math.round((step.baseDelayMs / maxDelay) * 56));
-        const isLinear = step.phase === "LINEAR";
+    document.getElementById("pipeline-checklist-container").innerHTML = stages.map(st => {
+        const indicator = st.status === "ok"
+            ? `<div class="check-circle-ok">✓</div>`
+            : (st.status === "spin" ? `<div class="check-circle-spin"></div>` : `<div class="check-circle-warn">!</div>`);
         return `
-            <div class="backoff-step" title="Tentativa #${step.attemptNumber} (${step.phase}): aguarda +${formatDurationMs(step.baseDelayMs)}">
-                <span class="backoff-delay">+${formatDurationMs(step.baseDelayMs)}</span>
-                <div class="backoff-bar-wrap">
-                    <div class="backoff-bar ${isLinear ? "linear" : ""}" style="height: ${heightPx}px"></div>
+            <div class="checklist-item">
+                <div class="checklist-item-left">
+                    <div class="checklist-icon">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                            ${st.icon}
+                        </svg>
+                    </div>
+                    <div style="min-width:0;">
+                        <div class="checklist-text-title">${st.title}</div>
+                        <div class="checklist-text-sub">${st.sub}</div>
+                    </div>
                 </div>
-                <span class="backoff-meta">#${step.attemptNumber} ${isLinear ? "LIN" : "EXP"}</span>
+                ${indicator}
             </div>
         `;
     }).join("");
+
+    // 2. CENTER COLUMN: Configuration Summary
+    document.getElementById("config-flow-rows").innerHTML = `
+        <div class="spec-row"><span class="spec-key">Dispatch Rate Limit (λ)</span><span class="spec-val">${queue.rateLimits.maxDispatchesPerSecond} tasks / sec</span></div>
+        <div class="spec-row"><span class="spec-key">Token Bucket Burst Capacity</span><span class="spec-val">${stats.availableTokens.toFixed(1)} / ${queue.rateLimits.maxBurstSize} tokens</span></div>
+        <div class="spec-row"><span class="spec-key">Max Concurrent In-Flight (L)</span><span class="spec-val">${stats.inFlightCount} / ${queue.rateLimits.maxConcurrentDispatches} workers</span></div>
+        <div class="spec-row"><span class="spec-key">Tombstone Deduplication TTL</span><span class="spec-val">${formatDurationMs(queue.tombstoneTtlMs)}</span></div>
+        <div class="spec-row"><span class="spec-key">Priority Contention Policy</span><span class="spec-val">CRITICAL (20) &gt; HIGH (10) &gt; LOW (-10)</span></div>
+    `;
+
+    const previewSteps = (backoffSchedulePreview || []).slice(0, 4);
+    document.getElementById("config-backoff-table-body").innerHTML = previewSteps.length > 0
+        ? previewSteps.map(s => `
+            <tr>
+                <td>Retry #${s.retryIndex + 1} (Attempt #${s.attemptNumber})</td>
+                <td><span class="badge ${s.phase === "EXPONENTIAL" ? "badge-paused" : "badge-dispatching"}">${s.phase}</span></td>
+                <td>+${formatDurationMs(s.baseDelayMs)}</td>
+            </tr>
+        `).join("")
+        : `<tr><td colspan="3">Single attempt only (maxAttempts = 1)</td></tr>`;
+
+    const nonRetryableText = (queue.retryConfig.nonRetryableStatusCodes || []).join(", ") || "None (Strict GCP Mode)";
+    document.getElementById("config-security-rows").innerHTML = `
+        <div class="spec-row"><span class="spec-key">Zero-Trust Payload Signature</span><span class="spec-val">${hasHmac ? "HMAC-SHA256 (t + taskId + body)" : "Unsigned"}</span></div>
+        <div class="spec-row"><span class="spec-key">Distributed Tracing Standard</span><span class="spec-val">W3C traceparent (00-traceId-spanId-01)</span></div>
+        <div class="spec-row"><span class="spec-key">Circuit Breaker Trip Threshold</span><span class="spec-val">${queue.circuitBreakerConfig.failureThreshold} failures → OPEN (${formatDurationMs(queue.circuitBreakerConfig.openDurationMs)})</span></div>
+        <div class="spec-row"><span class="spec-key">Fail-Fast Non-Retryable Codes</span><span class="spec-val">${nonRetryableText}</span></div>
+    `;
+
+    // 3. RIGHT COLUMN: Semi-Circular Arc Gauge + Warnings
+    const totalProcessed = stats.succeededCount + stats.deadLetterCount;
+    let healthScore = 96;
+    if (totalProcessed > 0) {
+        healthScore = Math.max(35, Math.min(100, Math.round((stats.succeededCount / totalProcessed) * 100)));
+    }
+    if (cb.state === "OPEN") healthScore = Math.min(healthScore, 48);
+    else if (cb.state === "HALF_OPEN") healthScore = Math.min(healthScore, 72);
+
+    const arcLen = 261;
+    const dashOffset = Math.round(arcLen * (1 - healthScore / 100));
+    const arcEl = document.getElementById("sla-gauge-arc");
+    if (arcEl) arcEl.setAttribute("stroke-dashoffset", String(dashOffset));
+
+    document.getElementById("sla-gauge-pct").textContent = `${healthScore}%`;
+    document.getElementById("sla-gauge-rating").textContent =
+        healthScore >= 90 ? "Excellent" : (healthScore >= 70 ? "Degraded" : "Attention Needed");
+
+    renderWarningsCard(queue, stats, cb);
+
+    // 4. BOTTOM ROW: 3 SVG Visual Telemetry Cards
+    renderBottomBackoffAreaChart(queue, backoffSchedulePreview);
+    renderBottomLatencyRulerAndWave();
 }
 
-function renderPipelineTopology() {
-    const active = getActiveQueueItem();
-    const container = document.getElementById("pipeline-stages-container");
-    if (!active || !container) return;
+function renderWarningsCard(queue, stats, cb) {
+    const warnings = [];
 
-    const { queue, stats, activeTombstonesCount } = active;
-    const cb = stats.circuitBreaker || { state: "CLOSED", consecutiveFailures: 0, failureThreshold: 5 };
-    const hasHmac = Boolean(queue.pushAuthConfig && queue.pushAuthConfig.hmacSecret);
-    const nonRetryable = (queue.retryConfig.nonRetryableStatusCodes || []).join(", ") || "Nenhum (Padrão GCP)";
+    if (cb.state === "OPEN") {
+        warnings.push({
+            title: "Circuit Breaker Tripped (OPEN)",
+            desc: `${cb.consecutiveFailures} consecutive failures detected. Queue dispatches held until HALF_OPEN probe.`
+        });
+    } else if (cb.consecutiveFailures > 0) {
+        warnings.push({
+            title: "Transient Downstream Failures",
+            desc: `${cb.consecutiveFailures} / ${cb.failureThreshold} consecutive failures recorded before Circuit Breaker trip.`
+        });
+    }
+
+    if (stats.deadLetterCount > 0) {
+        warnings.push({
+            title: `Dead Letter Queue (${stats.deadLetterCount} Task${stats.deadLetterCount > 1 ? "s" : ""})`,
+            desc: `Tasks exhausted maxAttempts (${queue.retryConfig.maxAttempts}). Use Replay DLQ to redrive.`
+        });
+    }
+
+    if (queue.state === "PAUSED") {
+        warnings.push({
+            title: "Queue Dispatches Paused",
+            desc: "New tasks are accepted into SQLite WAL but held until :resume is triggered."
+        });
+    }
+
+    const tombstoneRejects = state.globalMetrics ? state.globalMetrics.tasksTombstoneRejectedTotal : 0;
+    if (tombstoneRejects > 0) {
+        warnings.push({
+            title: `Tombstone Collisions Blocked (${tombstoneRejects})`,
+            desc: "Duplicate task IDs were safely rejected with HTTP 409 Conflict."
+        });
+    }
+
+    // Always show at least 2 informative architectural cards like the reference HMI
+    if (warnings.length === 0) {
+        warnings.push({
+            title: "Little's Law Concurrency Guard Active",
+            desc: `Semaphore capped at L=${queue.rateLimits.maxConcurrentDispatches} concurrent HTTP calls (${queue.rateLimits.maxDispatchesPerSecond} req/s).`
+        });
+        warnings.push({
+            title: "Strict GCP Cloud Tasks Retry Mode",
+            desc: `All non-2xx responses retry with 2-phase backoff up to ${queue.retryConfig.maxAttempts} attempts.`
+        });
+    }
+
+    const alertCount = (cb.state !== "CLOSED" ? 1 : 0) + (stats.deadLetterCount > 0 ? stats.deadLetterCount : 0);
+    document.getElementById("top-alert-badge").textContent = String(alertCount);
+    document.getElementById("warnings-count-pill").textContent = `● ${warnings.length}`;
+
+    document.getElementById("warnings-list-container").innerHTML = warnings.slice(0, 2).map(w => `
+        <div class="warning-box">
+            <div class="warning-box-title">
+                <span class="warn-icon">▲</span>
+                <span>${w.title}</span>
+            </div>
+            <div class="warning-box-desc">${w.desc}</div>
+        </div>
+    `).join("");
+}
+
+function renderBottomBackoffAreaChart(queue, steps) {
+    const rc = queue.retryConfig;
+    document.getElementById("chart-backoff-headline").textContent =
+        `${rc.maxBackoffMs.toLocaleString("en-US")} ms`;
+    document.getElementById("chart-backoff-badge").textContent =
+        `↑ maxDoublings = ${rc.maxDoublings}`;
+
+    const container = document.getElementById("svg-backoff-area-chart");
+    if (!container) return;
+
+    const pts = (steps && steps.length > 0)
+        ? steps.slice(0, 5)
+        : [
+            { attemptNumber: 2, baseDelayMs: rc.minBackoffMs, phase: "EXPONENTIAL" },
+            { attemptNumber: 3, baseDelayMs: rc.minBackoffMs * 2, phase: "EXPONENTIAL" },
+            { attemptNumber: 4, baseDelayMs: rc.minBackoffMs * 4, phase: "LINEAR" }
+        ];
+
+    const maxVal = Math.max(...pts.map(p => p.baseDelayMs), 1000);
+    const w = 360;
+    const h = 135;
+    const padL = 36;
+    const padR = 18;
+    const padT = 24;
+    const padB = 24;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+
+    const coords = pts.map((p, idx) => {
+        const x = padL + (pts.length === 1 ? plotW / 2 : (idx / (pts.length - 1)) * plotW);
+        const y = padT + plotH - ((p.baseDelayMs / maxVal) * plotH);
+        return { x: Math.round(x), y: Math.round(y), label: `#${p.attemptNumber}`, val: formatDurationMs(p.baseDelayMs) };
+    });
+
+    // Smooth SVG cubic bezier path
+    let pathD = `M ${coords[0].x} ${coords[0].y}`;
+    for (let i = 0; i < coords.length - 1; i++) {
+        const curr = coords[i];
+        const next = coords[i + 1];
+        const midX = Math.round((curr.x + next.x) / 2);
+        pathD += ` C ${midX} ${curr.y}, ${midX} ${next.y}, ${next.x} ${next.y}`;
+    }
+
+    const areaD = `${pathD} L ${coords[coords.length - 1].x} ${padT + plotH} L ${coords[0].x} ${padT + plotH} Z`;
+    const highlightIdx = Math.min(coords.length - 1, Math.floor(coords.length / 2));
+    const hi = coords[highlightIdx];
 
     container.innerHTML = `
-        <div class="stage-node">
-            <div class="stage-node-header">
-                <span class="stage-step-num">Estágio 1 • ADR-002</span>
-                <span class="badge badge-paused">Tombstone Gate</span>
-            </div>
-            <div class="stage-node-title">Ingestão &amp; Barreira de Deduplicação</div>
-            <div class="stage-node-desc">
-                Valida schema, normaliza ou gera o <code>traceparent</code> W3C e verifica colisão na tabela <code>task_tombstones</code> antes de aceitar a task.
-            </div>
-            <div class="stage-node-stats">
-                <div>Tombstones Ativas: <strong>${activeTombstonesCount}</strong></div>
-                <div>Janela TTL: <strong>${formatDurationMs(queue.tombstoneTtlMs)}</strong></div>
-            </div>
-        </div>
+        <svg viewBox="0 0 ${w} ${h}" width="100%" height="100%">
+            <defs>
+                <linearGradient id="orangeAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#ff5a1f" stop-opacity="0.34"/>
+                    <stop offset="100%" stop-color="#ff5a1f" stop-opacity="0.0"/>
+                </linearGradient>
+            </defs>
+            <!-- Horizontal Grid Lines -->
+            <line x1="${padL}" y1="${padT}" x2="${w - padR}" y2="${padT}" stroke="#22242b" stroke-width="1"/>
+            <line x1="${padL}" y1="${padT + plotH / 2}" x2="${w - padR}" y2="${padT + plotH / 2}" stroke="#22242b" stroke-width="1"/>
+            <line x1="${padL}" y1="${padT + plotH}" x2="${w - padR}" y2="${padT + plotH}" stroke="#2a2d36" stroke-width="1"/>
 
-        <div class="stage-node">
-            <div class="stage-node-header">
-                <span class="stage-step-num">Estágio 2 • ADR-004 &amp; 006</span>
-                <span class="badge badge-scheduled">SQLite WAL</span>
-            </div>
-            <div class="stage-node-title">Fila Persistente &amp; Prioridade</div>
-            <div class="stage-node-desc">
-                Tasks aguardam <code>scheduleTimeMs &lt;= now</code>. Quando há contenção, tasks vencidas são ordenadas por <code>priority DESC, scheduleTimeMs ASC</code>.
-            </div>
-            <div class="stage-node-stats">
-                <div>Aguardando (SCHEDULED): <strong>${stats.scheduledCount}</strong></div>
-                <div>Próximo ETA: <strong>${stats.nextScheduledAtMs ? formatRelativeTime(stats.nextScheduledAtMs) : "Imediato"}</strong></div>
-            </div>
-        </div>
+            <!-- Y Axis Labels -->
+            <text x="2" y="${padT + 4}" fill="#686d78" font-size="9.5" font-family="JetBrains Mono">${formatDurationMs(maxVal)}</text>
+            <text x="2" y="${padT + plotH / 2 + 3}" fill="#686d78" font-size="9.5" font-family="JetBrains Mono">${formatDurationMs(Math.round(maxVal / 2))}</text>
+            <text x="2" y="${padT + plotH + 3}" fill="#686d78" font-size="9.5" font-family="JetBrains Mono">0ms</text>
 
-        <div class="stage-node">
-            <div class="stage-node-header">
-                <span class="stage-step-num">Estágio 3 • ADR-003</span>
-                <span class="badge ${cb.state === "CLOSED" ? "badge-succeeded" : "badge-dead_letter"}">${cb.state}</span>
-            </div>
-            <div class="stage-node-title">Circuit Breaker da Fila</div>
-            <div class="stage-node-desc">
-                Protege o backlog contra quedas sistêmicas do worker. Em <code>HALF_OPEN</code>, libera apenas 1 task de sonda (probe) para testar a saúde.
-            </div>
-            <div class="stage-node-stats">
-                <div>Falhas Consecutivas: <strong>${cb.consecutiveFailures} / ${cb.failureThreshold}</strong></div>
-                <div>Cooldown OPEN: <strong>${formatDurationMs(queue.circuitBreakerConfig.openDurationMs)}</strong></div>
-            </div>
-        </div>
+            <!-- Gradient Area & Smooth Curve -->
+            <path d="${areaD}" fill="url(#orangeAreaGrad)"/>
+            <path d="${pathD}" fill="none" stroke="#ff5a1f" stroke-width="2.4" stroke-linecap="round"/>
 
-        <div class="stage-node">
-            <div class="stage-node-header">
-                <span class="stage-step-num">Estágio 4 • ADR-001</span>
-                <span class="badge badge-dispatching">L = λ × W</span>
-            </div>
-            <div class="stage-node-title">Token Bucket (λ) &amp; Semáforo (L)</div>
-            <div class="stage-node-desc">
-                Controla a taxa de saída contínua (Lazy Refill) e limita o número máximo de chamadas HTTP simultâneas em voo (Backpressure).
-            </div>
-            <div class="stage-node-stats">
-                <div>Tokens Prontos: <strong>${stats.availableTokens.toFixed(1)} / ${queue.rateLimits.maxBurstSize}</strong> (${queue.rateLimits.maxDispatchesPerSecond}/s)</div>
-                <div>Semáforo inFlight: <strong>${stats.inFlightCount} / ${queue.rateLimits.maxConcurrentDispatches}</strong></div>
-            </div>
-        </div>
+            <!-- Data Nodes & X Axis Labels -->
+            ${coords.map(c => `
+                <circle cx="${c.x}" cy="${c.y}" r="3.8" fill="#15161a" stroke="#ff5a1f" stroke-width="2.2"/>
+                <text x="${c.x}" y="${h - 6}" text-anchor="middle" fill="#8b909c" font-size="10" font-family="JetBrains Mono">${c.label}</text>
+            `).join("")}
 
-        <div class="stage-node">
-            <div class="stage-node-header">
-                <span class="stage-step-num">Estágio 5 • ADR-005</span>
-                <span class="badge ${hasHmac ? "badge-dispatching" : "badge-canceled"}">${hasHmac ? "HMAC-SHA256" : "UNSIGNED"}</span>
-            </div>
-            <div class="stage-node-title">Disparo HTTP Push Zero-Trust</div>
-            <div class="stage-node-desc">
-                Adquire Lease (<code>leaseExpiresAtMs</code>), gera <em>Child Span</em> W3C, assina <code>{timestamp}.{taskId}.{body}</code> com HMAC-SHA256 e dispara via Ktor CIO.
-            </div>
-            <div class="stage-node-stats">
-                <div>Assinatura HMAC: <strong>${hasHmac ? "Habilitada" : "Desabilitada"}</strong></div>
-                <div>Em Execução (DISPATCHING): <strong>${stats.dispatchingCount}</strong></div>
-            </div>
-        </div>
-
-        <div class="stage-node">
-            <div class="stage-node-header">
-                <span class="stage-step-num">Estágio 6 • ADR-003 &amp; 006</span>
-                <span class="badge badge-succeeded">Evaluator</span>
-            </div>
-            <div class="stage-node-title">Backoff 2 Fases, Retry-After &amp; DLQ</div>
-            <div class="stage-node-desc">
-                Honra <code>Retry-After</code> cooperativo (HTTP 429/503), aplica Fail-Fast em códigos não-retentáveis ou move para DLQ com disparo de Webhook.
-            </div>
-            <div class="stage-node-stats">
-                <div>Fail-Fast Codes: <strong>${nonRetryable}</strong></div>
-                <div>Concluídas: <strong>${stats.succeededCount}</strong> • DLQ: <strong>${stats.deadLetterCount}</strong></div>
-            </div>
-        </div>
+            <!-- Floating Orange Tooltip Pill -->
+            <rect x="${hi.x - 28}" y="${Math.max(2, hi.y - 26)}" width="56" height="19" rx="5" fill="#ff5a1f"/>
+            <text x="${hi.x}" y="${Math.max(15, hi.y - 13)}" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="700" font-family="JetBrains Mono">+${hi.val}</text>
+        </svg>
     `;
 }
 
-function computeClientSideBackoffPreview(minBackoffMs, maxBackoffMs, maxDoublings, maxAttempts) {
-    const stepsCount = Math.min(12, Math.max(0, maxAttempts - 1));
-    const steps = [];
-    for (let retryIndex = 0; retryIndex < stepsCount; retryIndex++) {
-        let base;
-        if (retryIndex <= maxDoublings) {
-            base = minBackoffMs * Math.pow(2, retryIndex);
-        } else {
-            const step = minBackoffMs * Math.pow(2, maxDoublings);
-            base = (retryIndex - maxDoublings + 1) * step;
-        }
-        const clamped = Math.max(minBackoffMs, Math.min(maxBackoffMs, Math.round(base)));
-        steps.push({
-            retryIndex,
-            attemptNumber: retryIndex + 2,
-            phase: retryIndex <= maxDoublings ? "EXPONENTIAL" : "LINEAR",
-            baseDelayMs: clamped
-        });
+function renderBottomLatencyRulerAndWave() {
+    const avgLatency = (state.globalMetrics && state.globalMetrics.averageDispatchLatencyMs > 0)
+        ? Math.round(state.globalMetrics.averageDispatchLatencyMs)
+        : 95;
+
+    document.getElementById("ruler-center-readout").textContent = `${avgLatency} ms`;
+
+    const container = document.getElementById("svg-latency-wave-chart");
+    if (!container) return;
+
+    const recentDurations = (state.workerLogs || [])
+        .slice(0, 7)
+        .reverse()
+        .map(l => Math.max(25, l.simulatedDelayMs || avgLatency));
+
+    while (recentDurations.length < 7) {
+        recentDurations.push(avgLatency + ((recentDurations.length % 2 === 0) ? 18 : -14));
     }
-    return steps;
-}
 
-function updateSimulatorPreview() {
-    const minB = parseInt(document.getElementById("sim-min-backoff").value, 10) || 1000;
-    const maxB = parseInt(document.getElementById("sim-max-backoff").value, 10) || 16000;
-    const maxD = parseInt(document.getElementById("sim-max-doublings").value, 10) || 0;
-    const maxA = parseInt(document.getElementById("sim-max-attempts").value, 10) || 5;
+    const maxD = Math.max(...recentDurations, 200);
+    const w = 340;
+    const h = 64;
+    const padX = 18;
+    const plotW = w - padX * 2;
 
-    const previewSteps = computeClientSideBackoffPreview(minB, Math.max(minB, maxB), maxD, maxA);
-    renderBackoffCurve(
-        { retryConfig: { minBackoffMs: minB, maxBackoffMs: maxB, maxDoublings: maxD, maxAttempts: maxA } },
-        previewSteps,
-        "sim-backoff-preview"
-    );
-}
+    const pts = recentDurations.map((val, i) => {
+        const x = Math.round(padX + (i / (recentDurations.length - 1)) * plotW);
+        const y = Math.round(12 + (1 - Math.min(val, maxD) / maxD) * 34);
+        return { x, y };
+    });
 
-function syncSimulatorInputsWithActiveQueue() {
-    const active = getActiveQueueItem();
-    if (!active) return;
-    const rc = active.queue.retryConfig;
-    document.getElementById("sim-min-backoff").value = rc.minBackoffMs;
-    document.getElementById("sim-max-backoff").value = rc.maxBackoffMs;
-    document.getElementById("sim-max-doublings").value = rc.maxDoublings;
-    document.getElementById("sim-max-attempts").value = rc.maxAttempts > 0 ? rc.maxAttempts : 8;
-    updateSimulatorPreview();
+    let pathD = `M ${pts[0].x} ${pts[0].y}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+        const c = pts[i];
+        const n = pts[i + 1];
+        const mx = Math.round((c.x + n.x) / 2);
+        pathD += ` C ${mx} ${c.y}, ${mx} ${n.y}, ${n.x} ${n.y}`;
+    }
+
+    container.innerHTML = `
+        <svg viewBox="0 0 ${w} ${h}" width="100%" height="100%">
+            <line x1="${padX}" y1="30" x2="${w - padX}" y2="30" stroke="#25272f" stroke-dasharray="3 3" stroke-width="1"/>
+            <path d="${pathD}" fill="none" stroke="#ff5a1f" stroke-width="2" stroke-linecap="round"/>
+            ${pts.map(p => `<circle cx="${p.x}" cy="${p.y}" r="3.2" fill="#ff5a1f"/>`).join("")}
+        </svg>
+    `;
 }
 
 function renderTasksTable() {
@@ -444,20 +520,20 @@ function renderTasksTable() {
     head.innerHTML = `
         <tr>
             <th>Task Name (ID)</th>
-            <th>Prioridade</th>
-            <th>Estado</th>
-            <th>Destino HTTP</th>
-            <th>Tentativas</th>
-            <th>Trace ID (W3C)</th>
+            <th>Priority</th>
+            <th>State</th>
+            <th>HTTP Target</th>
+            <th>Attempts</th>
+            <th>W3C Trace ID</th>
             <th>Schedule / ETA</th>
-            <th>Último Status / Erro</th>
-            <th>Ações</th>
+            <th>Last Status / Error</th>
+            <th>Actions</th>
         </tr>
     `;
 
     const tbody = document.getElementById("tasks-table-body");
     if (!state.tasks || state.tasks.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="9" class="empty-state">Nenhuma task encontrada para o filtro selecionado.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9" class="empty-state">No tasks found for the selected filter.</td></tr>`;
         return;
     }
 
@@ -470,7 +546,7 @@ function renderTasksTable() {
         const badgeClass = `badge-${task.state.toLowerCase()}`;
         const statusInfo = task.lastStatusCode
             ? `HTTP ${task.lastStatusCode}`
-            : (task.lastErrorMessage ? "Erro" : "—");
+            : (task.lastErrorMessage ? "Error" : "—");
 
         const canRunNow = task.state === "SCHEDULED";
         const canReplay = task.state === "DEAD_LETTER" || task.state === "CANCELED";
@@ -486,7 +562,7 @@ function renderTasksTable() {
                         <strong>${task.httpRequest.method}</strong> ${task.httpRequest.url}
                     </div>
                 </td>
-                <td class="mono-cell">${task.attemptCount} / ${maxAttemptsLabel} (total: ${task.totalExecutionCount})</td>
+                <td class="mono-cell">${task.attemptCount} / ${maxAttemptsLabel} (tot: ${task.totalExecutionCount})</td>
                 <td class="mono-cell" title="traceparent: ${task.traceparent || ""}">${shortTraceId(task.traceparent)}</td>
                 <td class="mono-cell">${formatRelativeTime(task.scheduleTimeMs)}</td>
                 <td>
@@ -496,10 +572,10 @@ function renderTasksTable() {
                 </td>
                 <td>
                     <div class="btn-group">
-                        <button class="btn btn-sm" data-action="inspect" data-task="${task.taskName}" type="button">Inspecionar</button>
+                        <button class="btn btn-sm" data-action="inspect" data-task="${task.taskName}" type="button">Inspect</button>
                         ${canRunNow ? `<button class="btn btn-sm btn-primary" data-action="run" data-task="${task.taskName}" type="button">:run</button>` : ""}
                         ${canReplay ? `<button class="btn btn-sm btn-warning" data-action="replay" data-task="${task.taskName}" type="button">:replay</button>` : ""}
-                        ${canCancel ? `<button class="btn btn-sm btn-danger" data-action="cancel" data-task="${task.taskName}" type="button">Cancelar</button>` : ""}
+                        ${canCancel ? `<button class="btn btn-sm btn-danger" data-action="cancel" data-task="${task.taskName}" type="button">Cancel</button>` : ""}
                     </div>
                 </td>
             </tr>
@@ -520,16 +596,16 @@ function renderTombstonesTable() {
     head.innerHTML = `
         <tr>
             <th>Queue Name</th>
-            <th>Task Name Reservado (Tombstone)</th>
-            <th>Criada Em</th>
-            <th>Expira Em (Janela de Deduplicação)</th>
-            <th>Status da Barreira</th>
+            <th>Reserved Task Name (Tombstone)</th>
+            <th>Created At</th>
+            <th>Expires At (Deduplication Window)</th>
+            <th>Barrier Status</th>
         </tr>
     `;
 
     const tbody = document.getElementById("tasks-table-body");
     if (!state.tombstones || state.tombstones.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Nenhuma Tombstone ativa nesta fila.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" class="empty-state">No active Tombstones in this queue.</td></tr>`;
         return;
     }
 
@@ -539,15 +615,16 @@ function renderTombstonesTable() {
             <td class="mono-cell"><strong>${t.taskName}</strong></td>
             <td class="mono-cell">${formatRelativeTime(t.createdAtMs)}</td>
             <td class="mono-cell">${formatRelativeTime(t.expiresAtMs)}</td>
-            <td><span class="badge badge-paused">BLOQUEANDO DUPLICATAS (HTTP 409)</span></td>
+            <td><span class="badge badge-paused">BLOCKING DUPLICATES (HTTP 409)</span></td>
         </tr>
     `).join("");
 }
 
 function renderWorkerFeed() {
     const container = document.getElementById("worker-feed-container");
+    if (!container) return;
     if (!state.workerLogs || state.workerLogs.length === 0) {
-        container.innerHTML = `<div class="empty-state">Nenhuma entrega registrada pelo Mock Worker ainda.</div>`;
+        container.innerHTML = `<div class="empty-state">No deliveries recorded by the Mock Worker yet.</div>`;
         return;
     }
 
@@ -590,7 +667,7 @@ function renderSseEventsConsole() {
     const container = document.getElementById("sse-events-container");
     if (!container) return;
     if (state.sseEvents.length === 0) {
-        container.innerHTML = `<div class="empty-state">Aguardando eventos em tempo real do servidor... Dispare um cenário acima!</div>`;
+        container.innerHTML = `<div class="empty-state">Listening for real-time engine events... Trigger a scenario above!</div>`;
         return;
     }
 
@@ -614,72 +691,6 @@ function renderSseEventsConsole() {
     }).join("");
 }
 
-function renderObservabilityView() {
-    const m = state.globalMetrics;
-    const grid = document.getElementById("global-metrics-grid");
-    if (m && grid) {
-        const outcomes = m.dispatchesByOutcome || {};
-        grid.innerHTML = `
-            <div class="metric-box">
-                <div class="metric-box-label">Tasks Ingeridas Total</div>
-                <div class="metric-box-value">${m.tasksIngestedTotal}</div>
-                <div class="metric-box-sub">vortexmq_tasks_ingested_total</div>
-            </div>
-            <div class="metric-box">
-                <div class="metric-box-label">Colisões Tombstone (409)</div>
-                <div class="metric-box-value">${m.tasksTombstoneRejectedTotal}</div>
-                <div class="metric-box-sub">Duplicatas bloqueadas na entrada</div>
-            </div>
-            <div class="metric-box">
-                <div class="metric-box-label">Latência Média Worker (W)</div>
-                <div class="metric-box-value">${m.averageDispatchLatencyMs} ms</div>
-                <div class="metric-box-sub">Total de disparos: ${m.dispatchDurationCount}</div>
-            </div>
-            <div class="metric-box">
-                <div class="metric-box-label">Disparos com Sucesso</div>
-                <div class="metric-box-value">${outcomes.SUCCESS || 0}</div>
-                <div class="metric-box-sub">Retries agendados: ${outcomes.RETRY_SCHEDULED || 0}</div>
-            </div>
-            <div class="metric-box">
-                <div class="metric-box-label">Aberturas Circuit Breaker</div>
-                <div class="metric-box-value">${m.circuitBreakerTripsTotal}</div>
-                <div class="metric-box-sub">Movidas p/ DLQ: ${outcomes.MOVED_TO_DLQ || 0}</div>
-            </div>
-        `;
-    }
-
-    const attemptsContainer = document.getElementById("recent-attempts-container");
-    if (attemptsContainer) {
-        if (!state.recentAttempts || state.recentAttempts.length === 0) {
-            attemptsContainer.innerHTML = `<div class="empty-state">Nenhuma tentativa registrada ainda.</div>`;
-        } else {
-            attemptsContainer.innerHTML = state.recentAttempts.map(a => {
-                const badge = a.outcome === "SUCCESS"
-                    ? "badge-succeeded"
-                    : (a.outcome === "MOVED_TO_DLQ" ? "badge-dead_letter" : "badge-scheduled");
-                return `
-                    <div class="feed-item">
-                        <div class="feed-item-top">
-                            <span>
-                                <span class="badge ${badge}">${a.outcome}</span>
-                                <strong>${a.queueName} / ${a.taskName}</strong> (Tentativa #${a.attemptNumber})
-                            </span>
-                            <span>${a.durationMs}ms • ${a.statusCode ? `HTTP ${a.statusCode}` : "ERR"}</span>
-                        </div>
-                        <div class="feed-headers">Child Span W3C: ${a.traceparent || "—"}</div>
-                        ${a.errorMessage ? `<div style="font-size:11.5px; color: var(--status-crimson);">${a.errorMessage}</div>` : ""}
-                    </div>
-                `;
-            }).join("");
-        }
-    }
-
-    const promBox = document.getElementById("prometheus-raw-box");
-    if (promBox && state.prometheusText) {
-        promBox.textContent = state.prometheusText;
-    }
-}
-
 async function handleTaskRowAction(action, taskName) {
     const q = state.selectedQueueName;
     if (!q) return;
@@ -690,15 +701,15 @@ async function handleTaskRowAction(action, taskName) {
             openTaskInspectorModal(detail);
         } else if (action === "run") {
             await apiFetch(`/api/v1/queues/${encodeURIComponent(q)}/tasks/${encodeURIComponent(taskName)}/run`, { method: "POST" });
-            showToast(`Disparo imediato (:run) acionado para '${taskName}'!`);
+            showToast(`Immediate dispatch (:run) triggered for '${taskName}'!`);
             await loadAllData();
         } else if (action === "replay") {
             await apiFetch(`/api/v1/queues/${encodeURIComponent(q)}/tasks/${encodeURIComponent(taskName)}/replay`, { method: "POST" });
-            showToast(`Replay da DLQ (:replay) acionado para '${taskName}'!`);
+            showToast(`DLQ Replay (:replay) triggered for '${taskName}'!`);
             await loadAllData();
         } else if (action === "cancel") {
             await apiFetch(`/api/v1/queues/${encodeURIComponent(q)}/tasks/${encodeURIComponent(taskName)}`, { method: "DELETE" });
-            showToast(`Task '${taskName}' cancelada (Tombstone mantida).`);
+            showToast(`Task '${taskName}' canceled (Tombstone preserved).`);
             await loadAllData();
         }
     } catch (err) {
@@ -711,49 +722,43 @@ function openTaskInspectorModal(detail) {
     const container = document.getElementById("inspector-content");
     document.getElementById("modal-inspector-title").textContent = `Waterfall Inspector: ${task.taskName}`;
 
-    const maxDuration = Math.max(...attempts.map(a => a.durationMs || 1), 1);
-
     const attemptsHtml = attempts.length === 0
-        ? `<div class="empty-state">Nenhuma tentativa executada ainda (Task aguardando agendamento).</div>`
+        ? `<div class="empty-state">No execution attempts yet (Task waiting in SCHEDULED state).</div>`
         : attempts.map(a => {
             const badge = a.outcome === "SUCCESS"
                 ? "badge-succeeded"
                 : (a.outcome === "MOVED_TO_DLQ" ? "badge-dead_letter" : "badge-scheduled");
-            const widthPct = Math.max(6, Math.round(((a.durationMs || 1) / maxDuration) * 100));
             return `
                 <div class="feed-item" style="margin-bottom: 8px;">
                     <div class="feed-item-top">
                         <span>
-                            <strong>Tentativa #${a.attemptNumber}</strong> •
+                            <strong>Attempt #${a.attemptNumber}</strong> •
                             <span class="badge ${badge}">${a.outcome}</span>
                             ${a.statusCode ? `• HTTP ${a.statusCode}` : ""}
                         </span>
-                        <span>Latência: ${a.durationMs}ms</span>
-                    </div>
-                    <div class="meter-bar" style="margin: 4px 0;">
-                        <div class="meter-fill" style="width: ${widthPct}%"></div>
+                        <span>Latency: ${a.durationMs}ms</span>
                     </div>
                     ${a.traceparent ? `<div class="feed-headers">Child Span W3C traceparent: ${a.traceparent}</div>` : ""}
-                    ${a.errorMessage ? `<div style="color: var(--status-crimson); font-family: var(--font-mono); font-size: 12px;">${a.errorMessage}</div>` : ""}
-                    ${a.responseSnippet ? `<div class="feed-headers">Resposta Worker: ${a.responseSnippet}</div>` : ""}
+                    ${a.errorMessage ? `<div style="color: var(--status-red); font-family: var(--font-mono); font-size: 12px;">${a.errorMessage}</div>` : ""}
+                    ${a.responseSnippet ? `<div class="feed-headers">Worker Response: ${a.responseSnippet}</div>` : ""}
                 </div>
             `;
         }).join("");
 
     container.innerHTML = `
         <div style="display: flex; flex-direction: column; gap: 12px;">
-            <div class="metric-box">
-                <div class="metric-box-label">Metadados, Prioridade, Distributed Tracing &amp; Payload HTTP Push</div>
-                <div class="mono-cell" style="margin-top: 6px; display: flex; flex-direction: column; gap: 4px;">
-                    <div><strong>ID:</strong> ${task.id} • <strong>Prioridade:</strong> ${task.priority || 0}</div>
-                    <div><strong>Root W3C traceparent (Ingestão):</strong> ${task.traceparent}</div>
-                    <div><strong>Estado:</strong> ${task.state} (Ciclo atual: ${task.attemptCount} | Execuções totais: ${task.totalExecutionCount})</div>
-                    <div><strong>Endpoint:</strong> ${task.httpRequest.method} ${task.httpRequest.url}</div>
-                    <div><strong>Body:</strong> <code>${task.httpRequest.body || "(vazio)"}</code></div>
+            <div class="config-group">
+                <div class="config-group-title">Task Metadata, W3C Trace Context &amp; HTTP Push Payload</div>
+                <div class="mono-cell" style="display: flex; flex-direction: column; gap: 5px;">
+                    <div><strong>ID:</strong> ${task.id} • <strong>Priority:</strong> ${task.priority || 0}</div>
+                    <div><strong>Root W3C traceparent (Ingestion):</strong> ${task.traceparent}</div>
+                    <div><strong>State:</strong> ${task.state} (Current cycle: ${task.attemptCount} | Total executions: ${task.totalExecutionCount})</div>
+                    <div><strong>Target:</strong> ${task.httpRequest.method} ${task.httpRequest.url}</div>
+                    <div><strong>Body:</strong> <code>${task.httpRequest.body || "(empty)"}</code></div>
                 </div>
             </div>
-            <h4 style="font-size: 12.5px; text-transform: uppercase; color: var(--text-secondary);">
-                Waterfall de Spans &amp; Tentativas HTTP (${attempts.length})
+            <h4 style="font-size: 12px; text-transform: uppercase; color: var(--text-secondary);">
+                W3C Spans &amp; Execution Attempts (${attempts.length})
             </h4>
             <div>${attemptsHtml}</div>
         </div>
@@ -765,7 +770,7 @@ function openTaskInspectorModal(detail) {
 async function enqueueScenarioTask(options) {
     const q = state.selectedQueueName;
     if (!q) {
-        showToast("Selecione ou crie uma fila primeiro.", true);
+        showToast("Select or create a queue first.", true);
         return;
     }
     return apiFetch(`/api/v1/queues/${encodeURIComponent(q)}/tasks`, {
@@ -774,15 +779,20 @@ async function enqueueScenarioTask(options) {
     });
 }
 
+function switchActiveView(targetViewId) {
+    state.activeView = targetViewId;
+    document.querySelectorAll(".nav-tab").forEach(b => {
+        b.classList.toggle("active", b.getAttribute("data-target-view") === targetViewId);
+    });
+    document.querySelectorAll(".spa-view").forEach(v => {
+        v.classList.toggle("active", v.id === targetViewId);
+    });
+    loadAllData();
+}
+
 function connectRealtimeSseStream() {
     try {
         const es = new EventSource("/api/v1/events/stream");
-        const statusText = document.getElementById("sse-status-text");
-
-        es.addEventListener("open", () => {
-            statusText.textContent = "SSE: Tempo Real Ativo";
-        });
-
         es.addEventListener("vortex", (e) => {
             try {
                 const evt = JSON.parse(e.data);
@@ -798,79 +808,30 @@ function connectRealtimeSseStream() {
                 loadAllData();
             }
         });
-
-        es.addEventListener("error", () => {
-            statusText.textContent = "SSE: Reconectando...";
-        });
     } catch (_e) {
         // Fallback polling continues working
     }
 }
 
-function setupSpaNavigation() {
-    document.querySelectorAll(".nav-view-btn").forEach(btn => {
+function setupEventListeners() {
+    // Top Navigation Tabs
+    document.querySelectorAll(".nav-tab").forEach(btn => {
         btn.addEventListener("click", () => {
-            document.querySelectorAll(".nav-view-btn").forEach(b => b.classList.remove("active"));
-            btn.classList.add("active");
-
-            const targetId = btn.getAttribute("data-target-view");
-            state.activeView = targetId;
-
-            document.querySelectorAll(".spa-view").forEach(v => v.classList.remove("active"));
-            const targetEl = document.getElementById(targetId);
-            if (targetEl) targetEl.classList.add("active");
-
-            if (targetId === "view-architecture-pipeline") {
-                syncSimulatorInputsWithActiveQueue();
-                renderPipelineTopology();
-            } else if (targetId === "view-observability") {
-                loadObservabilityViewData();
-            }
+            switchActiveView(btn.getAttribute("data-target-view"));
         });
     });
-}
 
-function setupEventListeners() {
-    setupSpaNavigation();
+    document.getElementById("btn-brand-home").addEventListener("click", () => switchActiveView("view-overview"));
+    document.getElementById("btn-bell-alerts").addEventListener("click", () => switchActiveView("view-explorer"));
+    document.getElementById("btn-view-all-warnings").addEventListener("click", () => switchActiveView("view-explorer"));
 
-    document.getElementById("btn-refresh-now").addEventListener("click", () => loadAllData());
-
-    // Simulator Live Inputs
-    ["sim-min-backoff", "sim-max-backoff", "sim-max-doublings", "sim-max-attempts"].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.addEventListener("input", updateSimulatorPreview);
+    // Queue Selector Dropdown
+    document.getElementById("top-queue-select").addEventListener("change", (e) => {
+        state.selectedQueueName = e.target.value;
+        loadAllData();
     });
 
-    document.getElementById("btn-apply-sim-backoff").addEventListener("click", async () => {
-        const active = getActiveQueueItem();
-        if (!active) return;
-        const q = active.queue;
-        const minB = parseInt(document.getElementById("sim-min-backoff").value, 10) || 1000;
-        const maxB = parseInt(document.getElementById("sim-max-backoff").value, 10) || 16000;
-        const maxD = parseInt(document.getElementById("sim-max-doublings").value, 10) || 0;
-        const maxA = parseInt(document.getElementById("sim-max-attempts").value, 10) || 5;
-
-        try {
-            await apiFetch(`/api/v1/queues/${encodeURIComponent(q.name)}`, {
-                method: "PATCH",
-                body: JSON.stringify({
-                    retryConfig: {
-                        ...q.retryConfig,
-                        minBackoffMs: minB,
-                        maxBackoffMs: Math.max(minB, maxB),
-                        maxDoublings: maxD,
-                        maxAttempts: maxA
-                    }
-                })
-            });
-            showToast(`Nova curva de Backoff aplicada na fila '${q.name}'!`);
-            await loadAllData();
-        } catch (err) {
-            showToast(err.message, true);
-        }
-    });
-
-    // Filter Tabs
+    // Filter Tabs in Explorer
     document.querySelectorAll(".tab-btn").forEach(btn => {
         btn.addEventListener("click", () => {
             document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
@@ -887,7 +848,7 @@ function setupEventListeners() {
         const action = active.queue.state === "RUNNING" ? "pause" : "resume";
         try {
             await apiFetch(`/api/v1/queues/${encodeURIComponent(active.queue.name)}/${action}`, { method: "POST" });
-            showToast(`Fila '${active.queue.name}' → ${action.toUpperCase()}`);
+            showToast(`Queue '${active.queue.name}' → ${action.toUpperCase()}`);
             await loadAllData();
         } catch (err) {
             showToast(err.message, true);
@@ -899,7 +860,7 @@ function setupEventListeners() {
         if (!q) return;
         try {
             await apiFetch(`/api/v1/queues/${encodeURIComponent(q)}/reset-circuit`, { method: "POST" });
-            showToast(`Circuit Breaker da fila '${q}' resetado para CLOSED.`);
+            showToast(`Circuit Breaker for '${q}' reset to CLOSED.`);
             await loadAllData();
         } catch (err) {
             showToast(err.message, true);
@@ -930,47 +891,41 @@ function setupEventListeners() {
         }
     });
 
-    // =======================================================================
-    // 8 CHAOS & ARCHITECTURAL LAB SCENARIOS
-    // =======================================================================
-
-    // 1. Immediate 200 OK + HMAC + W3C Trace
-    document.getElementById("btn-scenario-success").addEventListener("click", async () => {
+    // Quick Simulation Buttons in Overview Center Hub
+    const runQuickOk = async () => {
         try {
             const created = await enqueueScenarioTask({
-                priority: 0,
+                priority: 10,
                 httpRequest: {
                     method: "POST",
-                    url: defaultMockWorkerUrl("?status=200&delayMs=120"),
-                    body: JSON.stringify({ scenario: "IMMEDIATE_SUCCESS_HMAC_TRACE", timestamp: Date.now() })
+                    url: defaultMockWorkerUrl("?status=200&delayMs=110"),
+                    body: JSON.stringify({ scenario: "ZERO_TRUST_PUSH_OK", timestamp: Date.now() })
                 }
             });
-            showToast(`Task '${created.taskName}' disparada com HMAC-SHA256 e W3C traceparent!`);
-            setTimeout(loadAllData, 250);
+            showToast(`Task '${created.taskName}' dispatched with HMAC-SHA256 & W3C traceparent!`);
+            setTimeout(loadAllData, 220);
         } catch (err) {
             showToast(err.message, true);
         }
-    });
+    };
 
-    // 2. Fail 2 times with Exponential Backoff then Succeed
-    document.getElementById("btn-scenario-backoff").addEventListener("click", async () => {
+    const runQuickBackoff = async () => {
         try {
             const created = await enqueueScenarioTask({
                 httpRequest: {
                     method: "POST",
-                    url: defaultMockWorkerUrl("?failTimes=2&delayMs=100"),
+                    url: defaultMockWorkerUrl("?failTimes=2&delayMs=90"),
                     body: JSON.stringify({ scenario: "BACKOFF_SELF_HEAL", failFirstAttempts: 2 })
                 }
             });
-            showToast(`Task '${created.taskName}' criada: falhará 2x com Backoff e passará na 3ª tentativa!`);
+            showToast(`Task '${created.taskName}' scheduled: will fail 2x with Backoff and succeed on attempt #3!`);
             await loadAllData();
         } catch (err) {
             showToast(err.message, true);
         }
-    });
+    };
 
-    // 3. Cooperative Backpressure: HTTP 429 + Retry-After: 4s
-    document.getElementById("btn-scenario-retry-after").addEventListener("click", async () => {
+    const runQuick429 = async () => {
         try {
             const created = await enqueueScenarioTask({
                 httpRequest: {
@@ -979,14 +934,22 @@ function setupEventListeners() {
                     body: JSON.stringify({ scenario: "COOPERATIVE_RETRY_AFTER_4S" })
                 }
             });
-            showToast(`Task '${created.taskName}' receberá HTTP 429 com Retry-After: 4s e aguardará +4000ms antes do retry!`);
+            showToast(`Task '${created.taskName}' received HTTP 429 with Retry-After: 4s (+4000ms cooperative backoff)!`);
             await loadAllData();
         } catch (err) {
             showToast(err.message, true);
         }
-    });
+    };
 
-    // 4. Priority Inversion Prevention via Batch Ingestion (/tasks/batch)
+    document.getElementById("btn-quick-sim-ok").addEventListener("click", runQuickOk);
+    document.getElementById("btn-quick-sim-backoff").addEventListener("click", runQuickBackoff);
+    document.getElementById("btn-quick-sim-429").addEventListener("click", runQuick429);
+
+    // 8 Chaos Lab Scenarios
+    document.getElementById("btn-scenario-success").addEventListener("click", runQuickOk);
+    document.getElementById("btn-scenario-backoff").addEventListener("click", runQuickBackoff);
+    document.getElementById("btn-scenario-retry-after").addEventListener("click", runQuick429);
+
     document.getElementById("btn-scenario-priority-batch").addEventListener("click", async () => {
         const q = state.selectedQueueName;
         if (!q) return;
@@ -1017,14 +980,13 @@ function setupEventListeners() {
                 method: "POST",
                 body: JSON.stringify({ tasks })
             });
-            showToast(`Lote de ${res.createdCount} tasks enviado! As 2 tasks CRITICAL (20) furam a fila das tasks LOW (-10).`);
+            showToast(`Batch of ${res.createdCount} tasks enqueued! CRITICAL (20) tasks jump ahead of LOW (-10).`);
             await loadAllData();
         } catch (err) {
             showToast(err.message, true);
         }
     });
 
-    // 5. Trip Circuit Breaker (OPEN)
     document.getElementById("btn-scenario-circuit-trip").addEventListener("click", async () => {
         const q = state.selectedQueueName;
         if (!q) return;
@@ -1042,14 +1004,13 @@ function setupEventListeners() {
                 method: "POST",
                 body: JSON.stringify({ tasks })
             });
-            showToast("Simulando queda do worker (6x HTTP 503): observe o Circuit Breaker abrir (OPEN)!");
+            showToast("Simulating downstream outage (6x HTTP 503): watch Circuit Breaker trip to OPEN!");
             await loadAllData();
         } catch (err) {
             showToast(err.message, true);
         }
     });
 
-    // 6. Tombstone Deduplication Collision (409 Conflict)
     document.getElementById("btn-scenario-tombstone").addEventListener("click", async () => {
         const deterministicName = `order-payment-${Math.floor(Date.now() / 10000)}`;
         try {
@@ -1070,12 +1031,11 @@ function setupEventListeners() {
                 }
             });
         } catch (err) {
-            showToast(`Barreira Tombstone comprovada! 1ª task aceita, 2ª rejeitada com: ${err.message}`, true);
+            showToast(`Tombstone barrier proven! 1st accepted, 2nd rejected with: ${err.message}`, true);
             await loadAllData();
         }
     });
 
-    // 7. Exhaust retries -> DLQ + Webhook
     document.getElementById("btn-scenario-dlq").addEventListener("click", async () => {
         try {
             const created = await enqueueScenarioTask({
@@ -1085,14 +1045,13 @@ function setupEventListeners() {
                     body: JSON.stringify({ scenario: "EXHAUST_TO_DLQ", errorSimulation: "DB_DOWN" })
                 }
             });
-            showToast(`Task '${created.taskName}' criada: falhará com HTTP 500 até entrar na DLQ!`);
+            showToast(`Task '${created.taskName}' created: will fail with HTTP 500 until moving to DEAD_LETTER!`);
             await loadAllData();
         } catch (err) {
             showToast(err.message, true);
         }
     });
 
-    // 8. Delayed Task (+20s)
     document.getElementById("btn-scenario-delayed").addEventListener("click", async () => {
         try {
             const created = await enqueueScenarioTask({
@@ -1104,7 +1063,7 @@ function setupEventListeners() {
                     body: JSON.stringify({ scenario: "DELAYED_20S" })
                 }
             });
-            showToast(`Task '${created.taskName}' agendada para daqui a 20s (use :run na Visão 1 para forçar agora)!`);
+            showToast(`Task '${created.taskName}' scheduled +20s in the future (use :run in Explorer to force now)!`);
             await loadAllData();
         } catch (err) {
             showToast(err.message, true);
@@ -1126,7 +1085,7 @@ function setupEventListeners() {
     const modalQueue = document.getElementById("modal-queue");
     document.getElementById("btn-open-new-queue").addEventListener("click", () => {
         state.isEditingQueue = false;
-        document.getElementById("modal-queue-title").textContent = "Criar Nova Fila";
+        document.getElementById("modal-queue-title").textContent = "Create New Queue";
         const nameInput = document.getElementById("input-queue-name");
         nameInput.value = "";
         nameInput.disabled = false;
@@ -1141,7 +1100,7 @@ function setupEventListeners() {
         if (!active) return;
         state.isEditingQueue = true;
         const q = active.queue;
-        document.getElementById("modal-queue-title").textContent = `Configurar Fila: ${q.name}`;
+        document.getElementById("modal-queue-title").textContent = `Configure Queue: ${q.name}`;
         const nameInput = document.getElementById("input-queue-name");
         nameInput.value = q.name;
         nameInput.disabled = true;
@@ -1155,8 +1114,8 @@ function setupEventListeners() {
         document.getElementById("input-max-doublings").value = q.retryConfig.maxDoublings;
         document.getElementById("input-non-retryable").value = (q.retryConfig.nonRetryableStatusCodes || []).join(",");
         document.getElementById("input-tombstone-ttl").value = q.tombstoneTtlMs;
-        document.getElementById("input-cb-threshold").value = q.circuitBreakerConfig ? q.circuitBreakerConfig.failureThreshold : 5;
-        document.getElementById("input-cb-open-ms").value = q.circuitBreakerConfig ? q.circuitBreakerConfig.openDurationMs : 15000;
+        document.getElementById("input-cb-threshold").value = q.circuitBreakerConfig ? q.circuitBreakerConfig.failureThreshold : 4;
+        document.getElementById("input-cb-open-ms").value = q.circuitBreakerConfig ? q.circuitBreakerConfig.openDurationMs : 12000;
         document.getElementById("input-hmac-secret").value = (q.pushAuthConfig && q.pushAuthConfig.hmacSecret) || "";
         document.getElementById("input-dlq-webhook").value = q.deadLetterConfig.webhookUrl || "";
         modalQueue.classList.add("open");
@@ -1209,14 +1168,14 @@ function setupEventListeners() {
                     method: "PATCH",
                     body: JSON.stringify(payload)
                 });
-                showToast(`Configurações da fila '${name}' atualizadas em tempo real!`);
+                showToast(`Queue '${name}' configuration updated in real time!`);
             } else {
                 await apiFetch("/api/v1/queues", {
                     method: "POST",
                     body: JSON.stringify(payload)
                 });
                 state.selectedQueueName = name;
-                showToast(`Fila '${name}' criada com sucesso!`);
+                showToast(`Queue '${name}' created!`);
             }
             closeQueueModal();
             await loadAllData();
@@ -1230,7 +1189,7 @@ function setupEventListeners() {
     document.getElementById("btn-open-create-task").addEventListener("click", () => {
         document.getElementById("input-task-name").value = "";
         document.getElementById("input-task-priority").value = "0";
-        document.getElementById("input-task-url").value = defaultMockWorkerUrl("?status=200&delayMs=150");
+        document.getElementById("input-task-url").value = defaultMockWorkerUrl("?status=200&delayMs=120");
         modalTask.classList.add("open");
     });
 
@@ -1256,7 +1215,7 @@ function setupEventListeners() {
                 }
             });
             closeTaskModal();
-            showToast(`Task '${created.taskName}' (priority=${priority}) agendada na fila '${created.queueName}'!`);
+            showToast(`Task '${created.taskName}' (priority=${priority}) scheduled in '${created.queueName}'!`);
             await loadAllData();
         } catch (err) {
             showToast(err.message, true);
@@ -1271,7 +1230,7 @@ function setupEventListeners() {
 
 document.addEventListener("DOMContentLoaded", () => {
     setupEventListeners();
-    loadAllData().then(() => syncSimulatorInputsWithActiveQueue());
+    loadAllData();
     connectRealtimeSseStream();
     setInterval(loadAllData, 1500);
 });
