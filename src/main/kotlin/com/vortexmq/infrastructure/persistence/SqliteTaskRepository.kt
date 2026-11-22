@@ -25,7 +25,6 @@ import org.jetbrains.exposed.sql.count
 import org.jetbrains.exposed.sql.deleteWhere
 import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.min
-import org.jetbrains.exposed.sql.or
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.jetbrains.exposed.sql.update
@@ -39,7 +38,6 @@ class SqliteTaskRepository(
     override fun createWithTombstone(task: Task, tombstoneTtlMs: Long, nowMs: Long): Task =
         synchronized(SqliteWriteLock) {
             transaction(database) {
-                // 1. Verifica se já existe uma Tombstone ativa para (queueName, taskName)
                 val existingTombstone = TaskTombstonesTable.selectAll()
                     .where {
                         (TaskTombstonesTable.queueName eq task.queueName) and
@@ -52,17 +50,14 @@ class SqliteTaskRepository(
                     if (expiresAt > nowMs) {
                         throw TaskAlreadyExistsException(task.queueName, task.taskName, expiresAt)
                     } else {
-                        // Tombstone expirada: podemos limpá-la e permitir a reutilização do taskName
                         TaskTombstonesTable.deleteWhere {
                             (TaskTombstonesTable.queueName eq task.queueName) and
                                 (TaskTombstonesTable.taskName eq task.taskName)
                         }
-                        // Se havia um registro antigo concluído/cancelado com o mesmo ID, remove-o antes de recriar
                         TasksTable.deleteWhere { TasksTable.id eq task.id }
                     }
                 }
 
-                // Verifica também se ainda existe uma task ativa com o mesmo ID (mesmo que o TTL tenha sido curto)
                 val existingTask = TasksTable.selectAll()
                     .where { TasksTable.id eq task.id }
                     .singleOrNull()
@@ -76,7 +71,6 @@ class SqliteTaskRepository(
                     }
                 }
 
-                // 2. Registra a nova Tombstone na mesma transação atômica
                 val expiresAtMs = nowMs + tombstoneTtlMs
                 TaskTombstonesTable.insert {
                     it[queueName] = task.queueName
@@ -85,7 +79,6 @@ class SqliteTaskRepository(
                     it[TaskTombstonesTable.expiresAtMs] = expiresAtMs
                 }
 
-                // 3. Insere a Task
                 TasksTable.insert {
                     it[id] = task.id
                     it[queueName] = task.queueName
@@ -97,6 +90,7 @@ class SqliteTaskRepository(
                     it[body] = task.httpRequest.body
                     it[scheduleTimeMs] = task.scheduleTimeMs
                     it[dispatchDeadlineMs] = task.dispatchDeadlineMs
+                    it[traceparent] = task.traceparent
                     it[attemptCount] = task.attemptCount
                     it[totalExecutionCount] = task.totalExecutionCount
                     it[firstAttemptAtMs] = task.firstAttemptAtMs
@@ -506,6 +500,7 @@ class SqliteTaskRepository(
             it[errorMessage] = attempt.errorMessage
             it[outcome] = attempt.outcome.name
             it[nextScheduleTimeMs] = attempt.nextScheduleTimeMs
+            it[traceparent] = attempt.traceparent
         }
     }
 
@@ -528,6 +523,7 @@ class SqliteTaskRepository(
             ),
             scheduleTimeMs = this[TasksTable.scheduleTimeMs],
             dispatchDeadlineMs = this[TasksTable.dispatchDeadlineMs],
+            traceparent = this[TasksTable.traceparent],
             attemptCount = this[TasksTable.attemptCount],
             totalExecutionCount = this[TasksTable.totalExecutionCount],
             firstAttemptAtMs = this[TasksTable.firstAttemptAtMs],
@@ -554,6 +550,7 @@ class SqliteTaskRepository(
         errorType = this[TaskAttemptsTable.errorType],
         errorMessage = this[TaskAttemptsTable.errorMessage],
         outcome = AttemptOutcome.valueOf(this[TaskAttemptsTable.outcome]),
-        nextScheduleTimeMs = this[TaskAttemptsTable.nextScheduleTimeMs]
+        nextScheduleTimeMs = this[TaskAttemptsTable.nextScheduleTimeMs],
+        traceparent = this[TaskAttemptsTable.traceparent]
     )
 }

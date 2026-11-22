@@ -8,6 +8,7 @@ import com.vortexmq.domain.model.Task
 import com.vortexmq.domain.model.TaskAttempt
 import com.vortexmq.domain.policy.RetryDecision
 import com.vortexmq.domain.policy.RetryPolicyEvaluator
+import com.vortexmq.domain.policy.TraceContext
 import com.vortexmq.port.QueueRepository
 import com.vortexmq.port.TaskRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -28,6 +29,7 @@ import kotlin.math.min
 /**
  * Estado em memória de cada fila gerenciado pelo motor de execução:
  * - [tokenBucket]: Rate Limiter contínuo (`maxDispatchesPerSecond` e `maxBurstSize`).
+ * - [circuitBreaker]: Máquina de estados (`CLOSED` -> `OPEN` -> `HALF_OPEN`) para proteção contra quedas do destino.
  * - [inFlightCount]: Semáforo reativo não-bloqueante que rastreia quantas requisições HTTP estão em voo
  *   (`maxConcurrentDispatches`).
  */
@@ -36,23 +38,12 @@ class QueueRuntimeContext(
     nowMs: Long
 ) {
     val tokenBucket = TokenBucket(queue.rateLimits, nowMs)
+    val circuitBreaker = QueueCircuitBreaker(queue.circuitBreakerConfig)
     val inFlightCount = AtomicInteger(0)
 }
 
 /**
  * Motor Central de Agendamento e Disparo (Task Scheduler & Dispatcher Engine).
- *
- * ### Arquitetura Reativa Híbrida (Event-Driven + Next-Wakeup Timer)
- * Em vez de usar polling fixo (que desperdiça CPU quando ocioso e adiciona latência artificial),
- * o motor combina:
- * 1. **Canal Conflated (`wakeUpChannel`)**: Qualquer mutação relevante (nova task imediata, `:run`, `:replay`,
- *    `:resume` de fila, ou término de uma requisição HTTP que libera vaga no `inFlightCount`) aciona
- *    [notifyWakeUp], acordando o loop em sub-milissegundo.
- * 2. **Cálculo Exato do Próximo Despertar**: Quando não há tasks prontas para disparo imediato (ou quando o
- *    Token Bucket exige espera de X ms), o Scheduler calcula `min(nextTokenReadyAt, nextScheduledTaskAt, reaperInterval)`
- *    e dorme com `withTimeoutOrNull(sleepMs) { wakeUpChannel.receive() }`.
- * 3. **Lease Reaper**: A cada ciclo verifica tasks em estado `DISPATCHING` cujo `leaseExpiresAtMs <= now`
- *    (recuperação automática contra crashes durante chamadas HTTP longas).
  */
 class TaskSchedulerEngine(
     private val queueRepository: QueueRepository,
@@ -73,7 +64,7 @@ class TaskSchedulerEngine(
 
     fun start() {
         if (coordinatorJob?.isActive == true) return
-        logger.info("Iniciando VortexMQ TaskSchedulerEngine (Event-Driven + TokenBucket + LeaseReaper)...")
+        logger.info("Iniciando VortexMQ TaskSchedulerEngine (Event-Driven + TokenBucket + CircuitBreaker + LeaseReaper)...")
         coordinatorJob = scope.launch {
             runCoordinatorLoop()
         }
@@ -94,13 +85,14 @@ class TaskSchedulerEngine(
     }
 
     /**
-     * Sincroniza os limites do Token Bucket quando uma fila tem sua configuração atualizada via API.
+     * Sincroniza os limites do Token Bucket e Circuit Breaker quando uma fila tem sua configuração atualizada via API.
      */
     fun onQueueUpdated(queue: Queue) {
         val ctx = queueContexts.computeIfAbsent(queue.name) {
             QueueRuntimeContext(queue, clock())
         }
         ctx.tokenBucket.updateRateLimits(queue.rateLimits, clock())
+        ctx.circuitBreaker.updateConfig(queue.circuitBreakerConfig)
         notifyWakeUp()
     }
 
@@ -109,9 +101,22 @@ class TaskSchedulerEngine(
         notifyWakeUp()
     }
 
+    fun resetCircuitBreaker(queue: Queue) {
+        val ctx = queueContexts.computeIfAbsent(queue.name) {
+            QueueRuntimeContext(queue, clock())
+        }
+        ctx.circuitBreaker.reset()
+        VortexEventHub.publish(
+            type = "CIRCUIT_STATE_CHANGED",
+            queueName = queue.name,
+            message = "Circuit Breaker da fila '${queue.name}' resetado manualmente para CLOSED."
+        )
+        notifyWakeUp()
+    }
+
     /**
      * Retorna estatísticas enriquecidas da fila combinando contadores do SQLite com estado em memória
-     * (`inFlightCount` e `availableTokens`).
+     * (`inFlightCount`, `availableTokens` e `circuitBreaker`).
      */
     fun getEnrichedQueueStats(queue: Queue): QueueStats {
         val now = clock()
@@ -121,15 +126,13 @@ class TaskSchedulerEngine(
         }
         return dbStats.copy(
             inFlightCount = ctx.inFlightCount.get(),
-            availableTokens = (Math.round(ctx.tokenBucket.peekAvailableTokens(now) * 100.0) / 100.0)
+            availableTokens = (Math.round(ctx.tokenBucket.peekAvailableTokens(now) * 100.0) / 100.0),
+            circuitBreaker = ctx.circuitBreaker.snapshot(now)
         )
     }
 
     /**
      * Executa uma única passagem de escalonamento e recuperação de leases.
-     * Exposto como `internal`/`public` para permitir testes determinísticos sem depender de timers reais.
-     *
-     * @return Quantos milissegundos o coordenador deve aguardar até a próxima verificação caso nenhum evento ocorra.
      */
     fun runSingleCycle(): Long {
         val now = clock()
@@ -144,12 +147,13 @@ class TaskSchedulerEngine(
         val queues = queueRepository.findAll()
         var earliestWakeUpAtMs = now + DEFAULT_IDLE_SLEEP_MS
 
-        // 2. Para cada fila em estado RUNNING, despacha quantas tasks vencidas o RateLimit e Concorrência permitirem
+        // 2. Para cada fila em estado RUNNING, despacha quantas tasks vencidas o CircuitBreaker, RateLimit e Concorrência permitirem
         for (queue in queues) {
             val ctx = queueContexts.computeIfAbsent(queue.name) {
                 QueueRuntimeContext(queue, now)
             }
             ctx.tokenBucket.updateRateLimits(queue.rateLimits, now)
+            ctx.circuitBreaker.updateConfig(queue.circuitBreakerConfig)
 
             if (queue.state != QueueState.RUNNING) {
                 continue
@@ -163,28 +167,51 @@ class TaskSchedulerEngine(
                     break
                 }
 
-                // Verifica se há task elegível com scheduleTimeMs <= now antes de consumir token do balde
+                // Verifica se há task elegível com scheduleTimeMs <= now antes de consultar CircuitBreaker e TokenBucket
                 val nextTaskScheduleMs = taskRepository.findNextScheduledTimeForQueue(queue.name) ?: break
                 if (nextTaskScheduleMs > now) {
                     earliestWakeUpAtMs = min(earliestWakeUpAtMs, nextTaskScheduleMs)
                     break
                 }
 
-                // Há pelo menos uma task pronta para agora! Consultamos o Token Bucket:
-                val waitForTokenMs = ctx.tokenBucket.tryAcquireOrWaitMs(now)
-                if (waitForTokenMs > 0L) {
-                    // Rate Limit atingido: agenda o despertar para o milissegundo exato em que 1 token estará pronto
-                    earliestWakeUpAtMs = min(earliestWakeUpAtMs, now + waitForTokenMs)
-                    break
-                }
+                // Verifica o Circuit Breaker da fila (CLOSED / OPEN / HALF_OPEN)
+                when (val cbPermission = ctx.circuitBreaker.tryAcquirePermission(now)) {
+                    is CircuitPermission.Blocked -> {
+                        earliestWakeUpAtMs = min(earliestWakeUpAtMs, now + cbPermission.waitMs)
+                        break
+                    }
+                    is CircuitPermission.Allowed -> {
+                        // Consultamos o Token Bucket:
+                        val waitForTokenMs = ctx.tokenBucket.tryAcquireOrWaitMs(now)
+                        if (waitForTokenMs > 0L) {
+                            earliestWakeUpAtMs = min(earliestWakeUpAtMs, now + waitForTokenMs)
+                            break
+                        }
 
-                // Token adquirido e há vaga de concorrência -> Faz o Claim transacional da task
-                val claimedTask = taskRepository.claimNextDueTask(queue.name, now) ?: break
-                ctx.inFlightCount.incrementAndGet()
+                        // Token adquirido e há vaga de concorrência -> Faz o Claim transacional da task
+                        val claimedTask = taskRepository.claimNextDueTask(queue.name, now) ?: break
+                        ctx.inFlightCount.incrementAndGet()
 
-                // Dispara a execução HTTP em uma coroutine dedicada de worker
-                scope.launch {
-                    executeClaimedTask(queue, claimedTask, ctx)
+                        if (cbPermission.isProbe) {
+                            VortexEventHub.publish(
+                                type = "CIRCUIT_STATE_CHANGED",
+                                queueName = queue.name,
+                                taskName = claimedTask.taskName,
+                                traceId = TraceContext.extractTraceId(claimedTask.traceparent),
+                                message = "Circuit Breaker em HALF_OPEN: disparando task de sonda '${claimedTask.taskName}'..."
+                            )
+                        }
+
+                        // Dispara a execução HTTP em uma coroutine dedicada de worker
+                        scope.launch {
+                            executeClaimedTask(queue, claimedTask, ctx)
+                        }
+
+                        // Se estamos em HALF_OPEN (apenas 1 sonda permitida), encerra o loop desta fila
+                        if (cbPermission.isProbe) {
+                            break
+                        }
+                    }
                 }
             }
         }
@@ -218,10 +245,12 @@ class TaskSchedulerEngine(
         ctx: QueueRuntimeContext
     ) {
         try {
-            val result = httpTransport.executeTaskRequest(task)
-            val finishedAt = result.finishedAtMs
-            // Busca configuração atualizada da fila (caso retryConfig tenha mudado durante o voo)
             val latestQueue = queueRepository.findByName(task.queueName) ?: queueSnapshot
+            val attemptTraceparent = TraceContext.createChildAttemptSpan(task.traceparent)
+            val traceId = TraceContext.extractTraceId(attemptTraceparent)
+
+            val result = httpTransport.executeTaskRequest(latestQueue, task, attemptTraceparent)
+            val finishedAt = result.finishedAtMs
 
             val decision = RetryPolicyEvaluator.evaluate(
                 retryConfig = latestQueue.retryConfig,
@@ -248,10 +277,30 @@ class TaskSchedulerEngine(
                         errorType = null,
                         errorMessage = null,
                         outcome = AttemptOutcome.SUCCESS,
-                        nextScheduleTimeMs = null
+                        nextScheduleTimeMs = null,
+                        traceparent = attemptTraceparent
                     )
                     taskRepository.markSucceeded(task.id, code, finishedAt, attempt)
-                    logger.debug("Task '{}' concluída com sucesso (HTTP {} em {}ms)", task.id, code, result.durationMs)
+                    VortexMetricsRegistry.recordDispatchOutcome(AttemptOutcome.SUCCESS, result.durationMs)
+
+                    val closedFromOpen = ctx.circuitBreaker.recordSuccess()
+                    if (closedFromOpen) {
+                        VortexEventHub.publish(
+                            type = "CIRCUIT_STATE_CHANGED",
+                            queueName = task.queueName,
+                            taskName = task.taskName,
+                            traceId = traceId,
+                            message = "Sonda '${task.taskName}' sucedeu (HTTP $code)! Circuit Breaker da fila '${task.queueName}' voltou para CLOSED."
+                        )
+                    }
+
+                    VortexEventHub.publish(
+                        type = "TASK_SUCCEEDED",
+                        queueName = task.queueName,
+                        taskName = task.taskName,
+                        traceId = traceId,
+                        message = "Task '${task.taskName}' concluída com sucesso (HTTP $code em ${result.durationMs}ms)."
+                    )
                 }
 
                 is RetryDecision.ScheduleRetry -> {
@@ -269,7 +318,8 @@ class TaskSchedulerEngine(
                         errorType = result.errorType ?: "EXECUTION_FAILED",
                         errorMessage = errMsg,
                         outcome = AttemptOutcome.RETRY_SCHEDULED,
-                        nextScheduleTimeMs = decision.nextScheduleTimeMs
+                        nextScheduleTimeMs = decision.nextScheduleTimeMs,
+                        traceparent = attemptTraceparent
                     )
                     taskRepository.markRetryScheduled(
                         taskId = task.id,
@@ -278,11 +328,26 @@ class TaskSchedulerEngine(
                         lastErrorMessage = "$errMsg (Retry #${decision.retryIndex + 1} agendado em +${decision.delayMs}ms)",
                         attempt = attempt
                     )
-                    logger.info(
-                        "Task '{}' falhou (tentativa {}). Reagendada com Backoff de +{}ms",
-                        task.id,
-                        task.attemptCount,
-                        decision.delayMs
+                    VortexMetricsRegistry.recordDispatchOutcome(AttemptOutcome.RETRY_SCHEDULED, result.durationMs)
+
+                    val tripped = ctx.circuitBreaker.recordFailure(finishedAt)
+                    if (tripped) {
+                        VortexMetricsRegistry.recordCircuitBreakerTrip()
+                        VortexEventHub.publish(
+                            type = "CIRCUIT_STATE_CHANGED",
+                            queueName = task.queueName,
+                            taskName = task.taskName,
+                            traceId = traceId,
+                            message = "Circuit Breaker da fila '${task.queueName}' ABRIU (OPEN por ${latestQueue.circuitBreakerConfig.openDurationMs}ms) após atingir ${latestQueue.circuitBreakerConfig.failureThreshold} falhas consecutivas!"
+                        )
+                    }
+
+                    VortexEventHub.publish(
+                        type = "TASK_RETRY",
+                        queueName = task.queueName,
+                        taskName = task.taskName,
+                        traceId = traceId,
+                        message = "Task '${task.taskName}' falhou (tentativa #${task.attemptCount}). Backoff agendado para +${decision.delayMs}ms."
                     )
                 }
 
@@ -302,7 +367,8 @@ class TaskSchedulerEngine(
                         errorType = result.errorType ?: "MAX_RETRIES_EXHAUSTED",
                         errorMessage = finalReason,
                         outcome = AttemptOutcome.MOVED_TO_DLQ,
-                        nextScheduleTimeMs = null
+                        nextScheduleTimeMs = null,
+                        traceparent = attemptTraceparent
                     )
                     val deadTask = taskRepository.markDeadLetter(
                         taskId = task.id,
@@ -311,7 +377,27 @@ class TaskSchedulerEngine(
                         completedAtMs = finishedAt,
                         attempt = attempt
                     )
-                    logger.warn("Task '{}' movida para DEAD_LETTER: {}", task.id, finalReason)
+                    VortexMetricsRegistry.recordDispatchOutcome(AttemptOutcome.MOVED_TO_DLQ, result.durationMs)
+
+                    val tripped = ctx.circuitBreaker.recordFailure(finishedAt)
+                    if (tripped) {
+                        VortexMetricsRegistry.recordCircuitBreakerTrip()
+                        VortexEventHub.publish(
+                            type = "CIRCUIT_STATE_CHANGED",
+                            queueName = task.queueName,
+                            taskName = task.taskName,
+                            traceId = traceId,
+                            message = "Circuit Breaker da fila '${task.queueName}' ABRIU (OPEN por ${latestQueue.circuitBreakerConfig.openDurationMs}ms)!"
+                        )
+                    }
+
+                    VortexEventHub.publish(
+                        type = "TASK_DLQ",
+                        queueName = task.queueName,
+                        taskName = task.taskName,
+                        traceId = traceId,
+                        message = "Task '${task.taskName}' movida para DEAD_LETTER: ${decision.reason}"
+                    )
 
                     val webhookUrl = latestQueue.deadLetterConfig.webhookUrl
                     if (!webhookUrl.isNullOrBlank() && deadTask != null) {
@@ -328,8 +414,7 @@ class TaskSchedulerEngine(
     }
 
     /**
-     * **Lease Reaper**: Recupera tasks que ficaram presas no estado `DISPATCHING` além do `leaseExpiresAtMs`
-     * (por exemplo, se o servidor caiu no meio de uma chamada HTTP na execução anterior).
+     * **Lease Reaper**: Recupera tasks que ficaram presas no estado `DISPATCHING` além do `leaseExpiresAtMs`.
      */
     private fun recoverExpiredLeases(nowMs: Long) {
         val expiredTasks = taskRepository.findExpiredLeases(nowMs)
@@ -364,7 +449,8 @@ class TaskSchedulerEngine(
                         errorType = "LEASE_EXPIRED",
                         errorMessage = leaseMsg,
                         outcome = AttemptOutcome.LEASE_EXPIRED,
-                        nextScheduleTimeMs = decision.nextScheduleTimeMs
+                        nextScheduleTimeMs = decision.nextScheduleTimeMs,
+                        traceparent = task.traceparent
                     )
                     taskRepository.markRetryScheduled(
                         taskId = task.id,
@@ -373,7 +459,10 @@ class TaskSchedulerEngine(
                         lastErrorMessage = "$leaseMsg (Recuperada pelo Lease Reaper, retry em +${decision.delayMs}ms)",
                         attempt = attempt
                     )
-                    logger.warn("Lease Reaper recuperou task '{}' e reagendou para +{}ms", task.id, decision.delayMs)
+                    VortexMetricsRegistry.recordDispatchOutcome(
+                        AttemptOutcome.LEASE_EXPIRED,
+                        (nowMs - startedAt).coerceAtLeast(0L)
+                    )
                 }
 
                 is RetryDecision.MoveToDeadLetter -> {
@@ -391,7 +480,8 @@ class TaskSchedulerEngine(
                         errorType = "LEASE_EXPIRED",
                         errorMessage = finalReason,
                         outcome = AttemptOutcome.MOVED_TO_DLQ,
-                        nextScheduleTimeMs = null
+                        nextScheduleTimeMs = null,
+                        traceparent = task.traceparent
                     )
                     taskRepository.markDeadLetter(
                         taskId = task.id,
@@ -400,7 +490,10 @@ class TaskSchedulerEngine(
                         completedAtMs = nowMs,
                         attempt = attempt
                     )
-                    logger.warn("Lease Reaper moveu task '{}' com lease expirado para DEAD_LETTER", task.id)
+                    VortexMetricsRegistry.recordDispatchOutcome(
+                        AttemptOutcome.MOVED_TO_DLQ,
+                        (nowMs - startedAt).coerceAtLeast(0L)
+                    )
                 }
 
                 is RetryDecision.Succeeded -> Unit

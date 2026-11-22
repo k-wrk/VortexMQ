@@ -2,11 +2,14 @@ package com.vortexmq
 
 import com.vortexmq.api.dto.ApiErrorResponse
 import com.vortexmq.api.routes.mockWorkerRoutes
+import com.vortexmq.api.routes.observabilityRoutes
 import com.vortexmq.api.routes.queueRoutes
 import com.vortexmq.api.routes.taskRoutes
+import com.vortexmq.domain.model.CircuitBreakerConfig
 import com.vortexmq.domain.model.DeadLetterConfig
 import com.vortexmq.domain.model.DomainValidationException
 import com.vortexmq.domain.model.InvalidTaskStateException
+import com.vortexmq.domain.model.PushAuthConfig
 import com.vortexmq.domain.model.Queue
 import com.vortexmq.domain.model.QueueAlreadyExistsException
 import com.vortexmq.domain.model.QueueNotFoundException
@@ -118,6 +121,7 @@ fun Application.configureVortexMqModule(
         allowMethod(HttpMethod.Delete)
         allowHeader(HttpHeaders.ContentType)
         allowHeader(HttpHeaders.Authorization)
+        allowHeader("traceparent")
         anyHost()
     }
 
@@ -180,7 +184,7 @@ fun Application.configureVortexMqModule(
                 mapOf(
                     "service" to "VortexMQ",
                     "status" to "UP",
-                    "engine" to "EventDriven-TokenBucket-LeaseReaper",
+                    "engine" to "EventDriven-TokenBucket-CircuitBreaker-HMAC-W3CTrace-LeaseReaper",
                     "timestampMs" to System.currentTimeMillis().toString()
                 )
             )
@@ -188,7 +192,8 @@ fun Application.configureVortexMqModule(
 
         queueRoutes(queueRepository, taskRepository, schedulerEngine)
         taskRoutes(queueRepository, taskRepository, schedulerEngine)
-        mockWorkerRoutes()
+        mockWorkerRoutes(queueRepository)
+        observabilityRoutes(queueRepository, schedulerEngine)
 
         // Dashboard Web UI embutido em /
         staticResources("/", "static", index = "index.html")
@@ -220,6 +225,14 @@ private fun seedInitialQueuesIfEmpty(queueRepository: QueueRepository, port: Int
                 maxBackoffMs = 16_000L,
                 maxDoublings = 2
             ),
+            circuitBreakerConfig = CircuitBreakerConfig(
+                enabled = true,
+                failureThreshold = 4,
+                openDurationMs = 12_000L
+            ),
+            pushAuthConfig = PushAuthConfig(
+                hmacSecret = "vortex-hmac-secret-payments-2026"
+            ),
             deadLetterConfig = DeadLetterConfig(webhookUrl = defaultWebhook),
             tombstoneTtlMs = 3_600_000L,
             createdAtMs = now,
@@ -242,6 +255,14 @@ private fun seedInitialQueuesIfEmpty(queueRepository: QueueRepository, port: Int
                 minBackoffMs = 500L,
                 maxBackoffMs = 30_000L,
                 maxDoublings = 3
+            ),
+            circuitBreakerConfig = CircuitBreakerConfig(
+                enabled = true,
+                failureThreshold = 6,
+                openDurationMs = 15_000L
+            ),
+            pushAuthConfig = PushAuthConfig(
+                hmacSecret = "vortex-hmac-secret-webhooks-2026"
             ),
             deadLetterConfig = DeadLetterConfig(webhookUrl = defaultWebhook),
             tombstoneTtlMs = 1_800_000L,

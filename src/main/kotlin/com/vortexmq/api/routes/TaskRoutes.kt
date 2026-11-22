@@ -5,14 +5,19 @@ import com.vortexmq.api.dto.TaskDetailResponse
 import com.vortexmq.domain.model.DomainValidationException
 import com.vortexmq.domain.model.QueueNotFoundException
 import com.vortexmq.domain.model.Task
+import com.vortexmq.domain.model.TaskAlreadyExistsException
 import com.vortexmq.domain.model.TaskNotFoundException
 import com.vortexmq.domain.model.TaskState
+import com.vortexmq.domain.policy.TraceContext
 import com.vortexmq.engine.TaskSchedulerEngine
+import com.vortexmq.engine.VortexEventHub
+import com.vortexmq.engine.VortexMetricsRegistry
 import com.vortexmq.port.QueueRepository
 import com.vortexmq.port.TaskRepository
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.call
 import io.ktor.server.request.receive
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
@@ -53,7 +58,7 @@ fun Route.taskRoutes(
             call.respond(HttpStatusCode.OK, tasks)
         }
 
-        // Cria uma nova task na fila com verificação transacional de deduplicação (Tombstone)
+        // Cria uma nova task na fila com verificação transacional de deduplicação (Tombstone) e propagação W3C traceparent
         post {
             val queueName = call.parameters["queueName"]!!
             val queue = queueRepository.findByName(queueName) ?: throw QueueNotFoundException(queueName)
@@ -82,6 +87,11 @@ fun Route.taskRoutes(
                 else -> now
             }
 
+            // Captura o W3C traceparent do header HTTP, do JSON body ou gera um novo Trace ID distribuído
+            val incomingTraceparent = call.request.headers["traceparent"] ?: req.traceparent
+            val normalizedTraceparent = TraceContext.normalizeOrCreate(incomingTraceparent)
+            val traceId = TraceContext.extractTraceId(normalizedTraceparent)
+
             val task = Task(
                 id = Task.buildId(queueName, taskName),
                 queueName = queueName,
@@ -90,20 +100,43 @@ fun Route.taskRoutes(
                 httpRequest = req.httpRequest,
                 scheduleTimeMs = scheduleTimeMs,
                 dispatchDeadlineMs = req.dispatchDeadlineMs,
+                traceparent = normalizedTraceparent,
                 attemptCount = 0,
                 totalExecutionCount = 0,
                 createdAtMs = now
             )
 
-            val created = taskRepository.createWithTombstone(
-                task = task,
-                tombstoneTtlMs = queue.tombstoneTtlMs,
-                nowMs = now
+            val created = try {
+                taskRepository.createWithTombstone(
+                    task = task,
+                    tombstoneTtlMs = queue.tombstoneTtlMs,
+                    nowMs = now
+                )
+            } catch (e: TaskAlreadyExistsException) {
+                VortexMetricsRegistry.recordTombstoneRejected()
+                VortexEventHub.publish(
+                    type = "TOMBSTONE_REJECTED",
+                    queueName = queueName,
+                    taskName = taskName,
+                    traceId = traceId,
+                    message = "Ingestão bloqueada por Tombstone (HTTP 409): '$taskName' já existe na fila '$queueName'."
+                )
+                throw e
+            }
+
+            VortexMetricsRegistry.recordTaskIngested()
+            VortexEventHub.publish(
+                type = "TASK_INGESTED",
+                queueName = queueName,
+                taskName = taskName,
+                traceId = traceId,
+                message = "Task '$taskName' aceita na fila '$queueName' (traceId=${traceId.take(12)}...)."
             )
 
             // Acorda o Scheduler imediatamente (se scheduleTimeMs <= now, o disparo ocorre no mesmo milissegundo!)
             schedulerEngine.notifyWakeUp()
 
+            call.response.header("traceparent", created.traceparent)
             call.respond(HttpStatusCode.Created, created)
         }
 

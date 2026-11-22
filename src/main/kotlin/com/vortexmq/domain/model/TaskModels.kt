@@ -1,11 +1,12 @@
 package com.vortexmq.domain.model
 
+import com.vortexmq.domain.policy.TraceContext
 import kotlinx.serialization.Serializable
 
 /**
  * Ciclo de vida completo de uma Task no VortexMQ.
  *
- * - [SCHEDULED]: Aguardando `scheduleTimeMs <= now` e disponibilidade de RateLimit/Concorrência.
+ * - [SCHEDULED]: Aguardando `scheduleTimeMs <= now` e disponibilidade de RateLimit/Concorrência/CircuitBreaker.
  * - [DISPATCHING]: Adquirida pelo Dispatcher com um Lease ativo (`leaseExpiresAtMs`), chamada HTTP em andamento.
  * - [SUCCEEDED]: Worker retornou status HTTP `200..299`.
  * - [DEAD_LETTER]: Esgotou `maxAttempts` ou `maxRetryDurationMs` sem sucesso. Pode sofrer Replay.
@@ -42,6 +43,7 @@ data class HttpRequestSpec(
 
 /**
  * Entidade de Tarefa (Task) agendada em uma fila.
+ * Inclui `traceparent` (W3C Trace Context) para correlação de Distributed Tracing assíncrono ponta a ponta.
  */
 @Serializable
 data class Task(
@@ -52,6 +54,7 @@ data class Task(
     val httpRequest: HttpRequestSpec,
     val scheduleTimeMs: Long,
     val dispatchDeadlineMs: Long = 30_000L,
+    val traceparent: String = TraceContext.normalizeOrCreate(null),
     val attemptCount: Int = 0,
     val totalExecutionCount: Int = 0,
     val firstAttemptAtMs: Long? = null,
@@ -96,5 +99,6 @@ data class TaskAttempt(
     val errorType: String? = null,
     val errorMessage: String? = null,
     val outcome: AttemptOutcome,
-    val nextScheduleTimeMs: Long? = null
+    val nextScheduleTimeMs: Long? = null,
+    val traceparent: String? = null
 )

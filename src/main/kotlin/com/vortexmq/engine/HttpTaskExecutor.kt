@@ -3,7 +3,8 @@ package com.vortexmq.engine
 import com.vortexmq.domain.model.HttpMethodType
 import com.vortexmq.domain.model.Queue
 import com.vortexmq.domain.model.Task
-import com.vortexmq.domain.model.TaskAttempt
+import com.vortexmq.domain.policy.HmacSigner
+import com.vortexmq.domain.policy.TraceContext
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.request.header
@@ -43,6 +44,7 @@ data class DeadLetterWebhookPayload(
     val queueName: String,
     val taskId: String,
     val taskName: String,
+    val traceparent: String,
     val targetUrl: String,
     val httpMethod: String,
     val originalBody: String?,
@@ -58,13 +60,19 @@ data class DeadLetterWebhookPayload(
  */
 interface TaskHttpTransport {
     suspend fun executeTaskRequest(task: Task): HttpExecutionResult
+    suspend fun executeTaskRequest(queue: Queue, task: Task, attemptTraceparent: String): HttpExecutionResult =
+        executeTaskRequest(task)
     suspend fun notifyDeadLetterWebhook(webhookUrl: String, queue: Queue, task: Task, finalReason: String)
 }
 
 /**
  * Implementação real baseada no Ktor `HttpClient`.
- * Injeta os headers padronizados `X-VortexMQ-*` (equivalentes aos `X-CloudTasks-*` do GCP)
- * para permitir rastreabilidade e idempotência no worker de destino.
+ *
+ * Responsabilidades no Disparo Push:
+ * 1. Injeta headers padronizados de idempotência e metadados `X-VortexMQ-*` (estilo `X-CloudTasks-*`).
+ * 2. Propaga o contexto de **Distributed Tracing W3C (`traceparent` e `X-VortexMQ-Trace-Id`)**.
+ * 3. Assina criptograficamente a requisição com **HMAC-SHA256 (`X-VortexMQ-Signature`)** e/ou injeta
+ *    `Authorization: Bearer <token>` quando `queue.pushAuthConfig` está configurado.
  */
 class KtorHttpTaskExecutor(
     private val httpClient: HttpClient
@@ -74,8 +82,22 @@ class KtorHttpTaskExecutor(
     private val json = Json { prettyPrint = false }
 
     override suspend fun executeTaskRequest(task: Task): HttpExecutionResult {
+        val dummyQueue = Queue(
+            name = task.queueName,
+            createdAtMs = task.createdAtMs,
+            updatedAtMs = task.createdAtMs
+        )
+        return executeTaskRequest(dummyQueue, task, TraceContext.createChildAttemptSpan(task.traceparent))
+    }
+
+    override suspend fun executeTaskRequest(
+        queue: Queue,
+        task: Task,
+        attemptTraceparent: String
+    ): HttpExecutionResult {
         val startedAt = System.currentTimeMillis()
         val retryCount = (task.attemptCount - 1).coerceAtLeast(0)
+        val traceId = TraceContext.extractTraceId(attemptTraceparent)
 
         return try {
             withTimeout(task.dispatchDeadlineMs) {
@@ -100,6 +122,31 @@ class KtorHttpTaskExecutor(
                     header("X-VortexMQ-TaskRetryCount", retryCount.toString())
                     header("X-VortexMQ-TaskExecutionCount", task.totalExecutionCount.toString())
                     header("X-VortexMQ-TaskETA", task.scheduleTimeMs.toString())
+
+                    // 3. Observabilidade: Propagação de Distributed Tracing W3C (traceparent)
+                    header("traceparent", attemptTraceparent)
+                    header("X-VortexMQ-Trace-Id", traceId)
+
+                    // 4. Segurança Zero-Trust: Assinatura HMAC-SHA256 + Bearer Token por Fila
+                    val hmacSecret = queue.pushAuthConfig.hmacSecret?.takeIf { it.isNotBlank() }
+                    if (hmacSecret != null) {
+                        val signatureHeader = HmacSigner.buildSignatureHeader(
+                            secret = hmacSecret,
+                            timestampMs = startedAt,
+                            taskId = task.id,
+                            body = task.httpRequest.body
+                        )
+                        header("X-VortexMQ-Signature-Timestamp", startedAt.toString())
+                        header("X-VortexMQ-Signature", signatureHeader)
+                    }
+
+                    val bearerToken = queue.pushAuthConfig.bearerToken?.takeIf { it.isNotBlank() }
+                    val hasAuthHeader = task.httpRequest.headers.keys.any {
+                        it.equals(HttpHeaders.Authorization, ignoreCase = true)
+                    }
+                    if (bearerToken != null && !hasAuthHeader) {
+                        header(HttpHeaders.Authorization, "Bearer $bearerToken")
+                    }
 
                     if (!task.httpRequest.body.isNullOrEmpty()) {
                         if (!task.httpRequest.headers.keys.any { it.equals(HttpHeaders.ContentType, ignoreCase = true) }) {
@@ -168,10 +215,12 @@ class KtorHttpTaskExecutor(
         finalReason: String
     ) {
         try {
+            val now = System.currentTimeMillis()
             val payload = DeadLetterWebhookPayload(
                 queueName = queue.name,
                 taskId = task.id,
                 taskName = task.taskName,
+                traceparent = task.traceparent,
                 targetUrl = task.httpRequest.url,
                 httpMethod = task.httpRequest.method.name,
                 originalBody = task.httpRequest.body,
@@ -179,8 +228,9 @@ class KtorHttpTaskExecutor(
                 totalExecutionCount = task.totalExecutionCount,
                 lastStatusCode = task.lastStatusCode,
                 lastErrorMessage = finalReason,
-                timestampMs = System.currentTimeMillis()
+                timestampMs = now
             )
+            val bodyJson = json.encodeToString(payload)
             withTimeout(10_000L) {
                 httpClient.request(webhookUrl) {
                     method = HttpMethod.Post
@@ -188,7 +238,17 @@ class KtorHttpTaskExecutor(
                     header("X-VortexMQ-Event", "TASK_DEAD_LETTER")
                     header("X-VortexMQ-QueueName", queue.name)
                     header("X-VortexMQ-TaskName", task.taskName)
-                    setBody(json.encodeToString(payload))
+                    header("traceparent", task.traceparent)
+                    header("X-VortexMQ-Trace-Id", TraceContext.extractTraceId(task.traceparent))
+
+                    val hmacSecret = queue.pushAuthConfig.hmacSecret?.takeIf { it.isNotBlank() }
+                    if (hmacSecret != null) {
+                        header(
+                            "X-VortexMQ-Signature",
+                            HmacSigner.buildSignatureHeader(hmacSecret, now, task.id, bodyJson)
+                        )
+                    }
+                    setBody(bodyJson)
                 }
             }
         } catch (e: Exception) {

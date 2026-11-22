@@ -1,6 +1,8 @@
 package com.vortexmq.infrastructure.persistence
 
+import com.vortexmq.domain.model.CircuitBreakerConfig
 import com.vortexmq.domain.model.DeadLetterConfig
+import com.vortexmq.domain.model.PushAuthConfig
 import com.vortexmq.domain.model.Queue
 import com.vortexmq.domain.model.QueueAlreadyExistsException
 import com.vortexmq.domain.model.QueueState
@@ -18,8 +20,7 @@ import org.jetbrains.exposed.sql.transactions.transaction
 import org.jetbrains.exposed.sql.update
 
 /**
- * Lock compartilhado para coordenar transações de escrita no SQLite entre múltiplas coroutines
- * sem depender apenas do busy_timeout do driver JDBC.
+ * Lock compartilhado para coordenar transações de escrita no SQLite entre múltiplas coroutines.
  */
 object SqliteWriteLock
 
@@ -48,6 +49,11 @@ class SqliteQueueRepository(
                 it[minBackoffMs] = queue.retryConfig.minBackoffMs
                 it[maxBackoffMs] = queue.retryConfig.maxBackoffMs
                 it[maxDoublings] = queue.retryConfig.maxDoublings
+                it[cbEnabled] = queue.circuitBreakerConfig.enabled
+                it[cbFailureThreshold] = queue.circuitBreakerConfig.failureThreshold
+                it[cbOpenDurationMs] = queue.circuitBreakerConfig.openDurationMs
+                it[hmacSecret] = queue.pushAuthConfig.hmacSecret
+                it[bearerToken] = queue.pushAuthConfig.bearerToken
                 it[tombstoneTtlMs] = queue.tombstoneTtlMs
                 it[deadLetterWebhookUrl] = queue.deadLetterConfig.webhookUrl
                 it[createdAtMs] = queue.createdAtMs
@@ -79,6 +85,8 @@ class SqliteQueueRepository(
         name: String,
         rateLimits: RateLimits?,
         retryConfig: RetryConfig?,
+        circuitBreakerConfig: CircuitBreakerConfig?,
+        pushAuthConfig: PushAuthConfig?,
         deadLetterConfig: DeadLetterConfig?,
         tombstoneTtlMs: Long?,
         nowMs: Long
@@ -92,6 +100,8 @@ class SqliteQueueRepository(
 
             val newRate = rateLimits ?: current.rateLimits
             val newRetry = retryConfig ?: current.retryConfig
+            val newCb = circuitBreakerConfig ?: current.circuitBreakerConfig
+            val newAuth = pushAuthConfig ?: current.pushAuthConfig
             val newDlq = deadLetterConfig ?: current.deadLetterConfig
             val newTtl = tombstoneTtlMs ?: current.tombstoneTtlMs
 
@@ -104,6 +114,11 @@ class SqliteQueueRepository(
                 it[minBackoffMs] = newRetry.minBackoffMs
                 it[maxBackoffMs] = newRetry.maxBackoffMs
                 it[maxDoublings] = newRetry.maxDoublings
+                it[cbEnabled] = newCb.enabled
+                it[cbFailureThreshold] = newCb.failureThreshold
+                it[cbOpenDurationMs] = newCb.openDurationMs
+                it[hmacSecret] = newAuth.hmacSecret
+                it[bearerToken] = newAuth.bearerToken
                 it[QueuesTable.tombstoneTtlMs] = newTtl
                 it[deadLetterWebhookUrl] = newDlq.webhookUrl
                 it[updatedAtMs] = nowMs
@@ -112,6 +127,8 @@ class SqliteQueueRepository(
             current.copy(
                 rateLimits = newRate,
                 retryConfig = newRetry,
+                circuitBreakerConfig = newCb,
+                pushAuthConfig = newAuth,
                 deadLetterConfig = newDlq,
                 tombstoneTtlMs = newTtl,
                 updatedAtMs = nowMs
@@ -153,6 +170,15 @@ class SqliteQueueRepository(
             minBackoffMs = this[QueuesTable.minBackoffMs],
             maxBackoffMs = this[QueuesTable.maxBackoffMs],
             maxDoublings = this[QueuesTable.maxDoublings]
+        ),
+        circuitBreakerConfig = CircuitBreakerConfig(
+            enabled = this[QueuesTable.cbEnabled],
+            failureThreshold = this[QueuesTable.cbFailureThreshold],
+            openDurationMs = this[QueuesTable.cbOpenDurationMs]
+        ),
+        pushAuthConfig = PushAuthConfig(
+            hmacSecret = this[QueuesTable.hmacSecret],
+            bearerToken = this[QueuesTable.bearerToken]
         ),
         deadLetterConfig = DeadLetterConfig(
             webhookUrl = this[QueuesTable.deadLetterWebhookUrl]

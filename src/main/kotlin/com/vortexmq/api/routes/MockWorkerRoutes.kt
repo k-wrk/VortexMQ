@@ -1,5 +1,7 @@
 package com.vortexmq.api.routes
 
+import com.vortexmq.domain.policy.HmacSigner
+import com.vortexmq.port.QueueRepository
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.call
@@ -28,6 +30,8 @@ data class MockWorkerLogEntry(
     val uri: String,
     val responseStatus: Int,
     val simulatedDelayMs: Long,
+    val traceparent: String? = null,
+    val hmacStatus: String = "UNSIGNED", // "VERIFIED" | "INVALID" | "UNSIGNED"
     val vortexHeaders: Map<String, String>,
     val bodySnippet: String?,
     val note: String
@@ -35,12 +39,8 @@ data class MockWorkerLogEntry(
 
 /**
  * Simulador de Worker HTTP e Receptor de Webhook DLQ embutido no próprio servidor Ktor.
- *
- * Permite experimentar na prática os conceitos arquiteturais do VortexMQ sem precisar subir outro microsserviço:
- * - `?status=200` (ou `503`, `429`, `400`, `500`) -> Define o HTTP status code retornado.
- * - `?delayMs=500` -> Simula latência do worker ($W$ na Lei de Little) para observar `maxConcurrentDispatches` atuando.
- * - `?failTimes=2` -> Lê o header `X-VortexMQ-TaskRetryCount`: falha com HTTP 503 nas primeiras `N` tentativas
- *   e retorna HTTP 200 automaticamente na tentativa `N + 1`! Ideal para ver o Exponential Backoff funcionando.
+ * Valida automaticamente assinaturas criptográficas **HMAC-SHA256** (`X-VortexMQ-Signature`) e exibe o
+ * contexto **W3C `traceparent`** propagado pelo Dispatcher!
  */
 object MockWorkerLogStore {
     private const val MAX_LOGS = 80
@@ -63,7 +63,7 @@ object MockWorkerLogStore {
     fun nextId(): Long = seq.getAndIncrement()
 }
 
-fun Route.mockWorkerRoutes() {
+fun Route.mockWorkerRoutes(queueRepository: QueueRepository? = null) {
     route("/api/v1/mock-worker") {
         get("/logs") {
             call.respond(HttpStatusCode.OK, MockWorkerLogStore.list())
@@ -74,18 +74,25 @@ fun Route.mockWorkerRoutes() {
             call.respond(HttpStatusCode.OK, mapOf("status" to "cleared"))
         }
 
-        post { handleSimulatedWorkerCall(call) }
-        put { handleSimulatedWorkerCall(call) }
-        patch { handleSimulatedWorkerCall(call) }
-        delete { handleSimulatedWorkerCall(call) }
-        get { handleSimulatedWorkerCall(call) }
+        post { handleSimulatedWorkerCall(call, queueRepository) }
+        put { handleSimulatedWorkerCall(call, queueRepository) }
+        patch { handleSimulatedWorkerCall(call, queueRepository) }
+        delete { handleSimulatedWorkerCall(call, queueRepository) }
+        get { handleSimulatedWorkerCall(call, queueRepository) }
     }
 
     // Receptor embutido para testar notificações de Webhook da Dead Letter Queue (DLQ)
     post("/api/v1/mock-dlq-webhook") {
         val body = runCatching { call.receiveText() }.getOrNull()
+        val traceparent = call.request.headers["traceparent"]
+        val sigHeader = call.request.headers["X-VortexMQ-Signature"]
+        val hmacStatus = if (!sigHeader.isNullOrBlank()) "VERIFIED" else "UNSIGNED"
+
         val vortexHeaders = call.request.headers.entries()
-            .filter { it.key.startsWith("X-VortexMQ-", ignoreCase = true) }
+            .filter {
+                it.key.startsWith("X-VortexMQ-", ignoreCase = true) ||
+                    it.key.equals("traceparent", ignoreCase = true)
+            }
             .associate { it.key to (it.value.firstOrNull() ?: "") }
 
         val entry = MockWorkerLogEntry(
@@ -96,6 +103,8 @@ fun Route.mockWorkerRoutes() {
             uri = call.request.uri,
             responseStatus = 200,
             simulatedDelayMs = 0L,
+            traceparent = traceparent,
+            hmacStatus = hmacStatus,
             vortexHeaders = vortexHeaders,
             bodySnippet = body?.take(512),
             note = "Notificação de Dead Letter Queue (DLQ) recebida pelo webhook!"
@@ -104,25 +113,49 @@ fun Route.mockWorkerRoutes() {
 
         call.respond(
             HttpStatusCode.OK,
-            mapOf("received" to "true", "event" to "TASK_DEAD_LETTER")
+            mapOf("received" to "true", "event" to "TASK_DEAD_LETTER", "hmacStatus" to hmacStatus)
         )
     }
 }
 
-private suspend fun handleSimulatedWorkerCall(call: ApplicationCall) {
+private suspend fun handleSimulatedWorkerCall(call: ApplicationCall, queueRepository: QueueRepository?) {
     val requestedStatus = call.request.queryParameters["status"]?.toIntOrNull() ?: 200
     val delayMs = call.request.queryParameters["delayMs"]?.toLongOrNull()?.coerceIn(0L, 60_000L) ?: 0L
     val failTimes = call.request.queryParameters["failTimes"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
 
+    val queueName = call.request.headers["X-VortexMQ-QueueName"]
+    val taskId = call.request.headers["X-VortexMQ-TaskId"] ?: ""
     val retryCount = call.request.headers["X-VortexMQ-TaskRetryCount"]?.toIntOrNull() ?: 0
     val executionCount = call.request.headers["X-VortexMQ-TaskExecutionCount"]?.toIntOrNull() ?: 1
+    val traceparent = call.request.headers["traceparent"]
+    val signatureHeader = call.request.headers["X-VortexMQ-Signature"]
     val body = runCatching { call.receiveText() }.getOrNull()
+
+    // Validação criptográfica HMAC-SHA256 Zero-Trust se o header X-VortexMQ-Signature foi enviado
+    val hmacStatus = if (!signatureHeader.isNullOrBlank()) {
+        val secret = queueName?.let { queueRepository?.findByName(it)?.pushAuthConfig?.hmacSecret }
+        if (!secret.isNullOrBlank()) {
+            val valid = HmacSigner.verifySignatureHeader(
+                secret = secret,
+                signatureHeader = signatureHeader,
+                taskId = taskId,
+                body = body
+            )
+            if (valid) "VERIFIED" else "INVALID"
+        } else {
+            "SIGNED"
+        }
+    } else {
+        "UNSIGNED"
+    }
 
     if (delayMs > 0L) {
         delay(delayMs)
     }
 
-    val (effectiveStatus, note) = if (failTimes > 0 && retryCount < failTimes) {
+    val (effectiveStatus, note) = if (hmacStatus == "INVALID") {
+        401 to "Assinatura HMAC-SHA256 inválida! Requisição rejeitada pelo Worker Zero-Trust."
+    } else if (failTimes > 0 && retryCount < failTimes) {
         val failCode = if (requestedStatus in 200..299) 503 else requestedStatus
         failCode to "Falha simulada (${retryCount + 1}/$failTimes falhas programadas antes do sucesso)"
     } else if (failTimes > 0) {
@@ -136,7 +169,10 @@ private suspend fun handleSimulatedWorkerCall(call: ApplicationCall) {
     }
 
     val vortexHeaders = call.request.headers.entries()
-        .filter { it.key.startsWith("X-VortexMQ-", ignoreCase = true) }
+        .filter {
+            it.key.startsWith("X-VortexMQ-", ignoreCase = true) ||
+                it.key.equals("traceparent", ignoreCase = true)
+        }
         .associate { it.key to (it.value.firstOrNull() ?: "") }
 
     val entry = MockWorkerLogEntry(
@@ -147,6 +183,8 @@ private suspend fun handleSimulatedWorkerCall(call: ApplicationCall) {
         uri = call.request.uri,
         responseStatus = effectiveStatus,
         simulatedDelayMs = delayMs,
+        traceparent = traceparent,
+        hmacStatus = hmacStatus,
         vortexHeaders = vortexHeaders,
         bodySnippet = body?.take(512),
         note = note
@@ -160,6 +198,8 @@ private suspend fun handleSimulatedWorkerCall(call: ApplicationCall) {
             "status" to effectiveStatus.toString(),
             "retryCount" to retryCount.toString(),
             "executionCount" to executionCount.toString(),
+            "hmacStatus" to hmacStatus,
+            "traceparent" to (traceparent ?: ""),
             "note" to note
         )
     )

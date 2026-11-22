@@ -1,7 +1,9 @@
 package com.vortexmq.api.dto
 
+import com.vortexmq.domain.model.CircuitBreakerConfig
 import com.vortexmq.domain.model.DeadLetterConfig
 import com.vortexmq.domain.model.HttpRequestSpec
+import com.vortexmq.domain.model.PushAuthConfig
 import com.vortexmq.domain.model.Queue
 import com.vortexmq.domain.model.QueueStats
 import com.vortexmq.domain.model.RateLimits
@@ -17,6 +19,8 @@ data class CreateQueueRequest(
     val name: String,
     val rateLimits: RateLimits = RateLimits(),
     val retryConfig: RetryConfig = RetryConfig(),
+    val circuitBreakerConfig: CircuitBreakerConfig = CircuitBreakerConfig(),
+    val pushAuthConfig: PushAuthConfig = PushAuthConfig(),
     val deadLetterConfig: DeadLetterConfig = DeadLetterConfig(),
     val tombstoneTtlMs: Long = 3_600_000L
 )
@@ -25,6 +29,8 @@ data class CreateQueueRequest(
 data class UpdateQueueRequest(
     val rateLimits: RateLimits? = null,
     val retryConfig: RetryConfig? = null,
+    val circuitBreakerConfig: CircuitBreakerConfig? = null,
+    val pushAuthConfig: PushAuthConfig? = null,
     val deadLetterConfig: DeadLetterConfig? = null,
     val tombstoneTtlMs: Long? = null
 )
@@ -43,6 +49,7 @@ data class CreateTaskRequest(
     val scheduleTimeMs: Long? = null,
     val delaySeconds: Long? = null,
     val dispatchDeadlineMs: Long = 30_000L,
+    val traceparent: String? = null,
     val httpRequest: HttpRequestSpec
 )
 

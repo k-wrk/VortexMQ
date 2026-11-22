@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>VortexMQ — Orquestrador de Filas HTTP Push (GCP Cloud Tasks em Kotlin/Ktor)</title>
-    <meta name="description" content="Painel de controle e laboratório arquitetural do VortexMQ: Rate Limiting (Token Bucket), Controle de Concorrência (Lei de Little), Deduplicação por Tombstone, Exponential Backoff com maxDoublings e Dead Letter Queue.">
+    <meta name="description" content="Painel de controle e laboratório arquitetural do VortexMQ: Rate Limiting (Token Bucket), Concorrência (Lei de Little), Circuit Breaker, HMAC-SHA256 Zero-Trust, W3C Distributed Tracing, Tombstones e Dead Letter Queue.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -16,15 +16,16 @@
             <div class="brand-mark" aria-hidden="true">VQ</div>
             <div>
                 <h1>VortexMQ Control Plane</h1>
-                <div class="brand-subtitle">GCP Cloud Tasks Architecture • Kotlin / Ktor / Coroutines / SQLite WAL</div>
+                <div class="brand-subtitle">GCP Cloud Tasks Engine • TokenBucket • CircuitBreaker • HMAC-SHA256 • W3C Trace • SSE</div>
             </div>
         </div>
         <div class="topbar-actions">
-            <div class="engine-indicator" id="engine-status-pill">
-                <span class="dot-live"></span>
-                <span id="engine-clock-text">Scheduler Reativo: Ativo</span>
+            <div class="engine-indicator" id="sse-status-pill">
+                <span class="dot-live" id="sse-dot"></span>
+                <span id="sse-status-text">SSE Stream: Conectado</span>
             </div>
-            <button class="btn" id="btn-refresh-now" type="button">Atualizar Agora</button>
+            <a class="btn" href="/metrics" target="_blank" rel="noopener" id="btn-open-prometheus">Prometheus /metrics</a>
+            <button class="btn" id="btn-refresh-now" type="button">Atualizar</button>
             <button class="btn btn-primary" id="btn-open-new-queue" type="button">+ Nova Fila</button>
         </div>
     </header>
@@ -50,21 +51,24 @@
                         <h2 id="active-queue-heading">
                             <span id="selected-queue-title">Selecione uma fila</span>
                             <span class="badge badge-running" id="selected-queue-state-badge">RUNNING</span>
+                            <span class="badge badge-succeeded" id="selected-queue-cb-badge">CB: CLOSED</span>
+                            <span class="badge badge-dispatching" id="selected-queue-hmac-badge">HMAC-SHA256</span>
                         </h2>
                         <p class="panel-description" id="selected-queue-subtitle">
-                            Controle de vazão via Token Bucket, concorrência via Semáforo e garantia At-Least-Once com Lease Reaper.
+                            Controle de vazão via Token Bucket, concorrência via Semáforo, Circuit Breaker automático e assinatura HMAC-SHA256.
                         </p>
                     </div>
                     <div class="btn-group">
                         <button class="btn btn-primary" id="btn-open-create-task" type="button">+ Agendar Task</button>
                         <button class="btn" id="btn-toggle-pause-queue" type="button">Pausar Fila</button>
-                        <button class="btn" id="btn-open-edit-queue" type="button">Configurar Limites &amp; Backoff</button>
+                        <button class="btn" id="btn-reset-circuit" type="button">Reset Circuit Breaker</button>
+                        <button class="btn" id="btn-open-edit-queue" type="button">Configurar Fila</button>
                         <button class="btn btn-warning" id="btn-replay-all-dlq" type="button">Replay DLQ em Lote</button>
-                        <button class="btn btn-danger" id="btn-purge-queue" type="button">Purge (Cancelar Agendadas)</button>
+                        <button class="btn btn-danger" id="btn-purge-queue" type="button">Purge Agendadas</button>
                     </div>
                 </div>
 
-                <!-- Telemetry Grid (Little's Law & State Counters) -->
+                <!-- Telemetry Grid (Little's Law, Circuit Breaker & State Counters) -->
                 <div class="telemetry-grid">
                     <div class="metric-box">
                         <div class="metric-box-label">Token Bucket (Taxa λ)</div>
@@ -82,6 +86,12 @@
                         <div class="meter-bar">
                             <div class="meter-fill" id="meter-concurrency" style="width: 0%"></div>
                         </div>
+                    </div>
+
+                    <div class="metric-box">
+                        <div class="metric-box-label">Circuit Breaker</div>
+                        <div class="metric-box-value" id="metric-cb-state-val">CLOSED</div>
+                        <div class="metric-box-sub" id="metric-cb-failures-sub">Falhas consecutivas: 0 / 5</div>
                     </div>
 
                     <div class="metric-box">
@@ -118,11 +128,11 @@
                     <div class="scenario-grid">
                         <button class="scenario-btn" id="btn-scenario-success" type="button">
                             <div class="scenario-btn-title">
-                                <span>1. Push HTTP Imediato</span>
+                                <span>1. Push + HMAC + W3C Trace</span>
                                 <span class="badge badge-succeeded">200 OK</span>
                             </div>
                             <div class="scenario-btn-desc">
-                                Dispara task imediata com latência de 120ms e inspeciona headers <code>X-VortexMQ-*</code>.
+                                Dispara task assinada com HMAC-SHA256 e propaga <code>traceparent</code> W3C até o worker.
                             </div>
                         </button>
 
@@ -199,7 +209,7 @@
                     <div class="panel-title-group">
                         <h2 id="tasks-explorer-heading">Explorador de Tasks, Tentativas &amp; Tombstones</h2>
                         <p class="panel-description">
-                            Clique em "Inspecionar" em qualquer task para ver a linha do tempo completa de tentativas HTTP e respostas do worker.
+                            Clique em "Inspecionar" para ver a linha do tempo de tentativas HTTP, <code>traceparent</code> W3C e respostas do worker.
                         </p>
                     </div>
                 </div>
@@ -222,6 +232,7 @@
                                 <th>Estado</th>
                                 <th>Destino HTTP</th>
                                 <th>Tentativas</th>
+                                <th>Trace ID (W3C)</th>
                                 <th>Schedule / ETA</th>
                                 <th>Último Status / Erro</th>
                                 <th>Ações</th>
@@ -229,7 +240,7 @@
                         </thead>
                         <tbody id="tasks-table-body">
                             <tr>
-                                <td colspan="7" class="empty-state">Nenhuma task encontrada nesta visão.</td>
+                                <td colspan="8" class="empty-state">Nenhuma task encontrada nesta visão.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -240,9 +251,9 @@
             <section class="panel" aria-labelledby="worker-feed-heading">
                 <div class="panel-header">
                     <div class="panel-title-group">
-                        <h2 id="worker-feed-heading">Telemetria ao Vivo do Worker HTTP &amp; Webhook DLQ</h2>
+                        <h2 id="worker-feed-heading">Telemetria Zero-Trust do Worker HTTP &amp; Webhook DLQ</h2>
                         <p class="panel-description">
-                            Requisições reais entregues pelo Ktor HttpClient ao endpoint <code>/api/v1/mock-worker</code> e <code>/api/v1/mock-dlq-webhook</code>.
+                            Validação criptográfica <code>HMAC-SHA256</code> e propagação de Distributed Tracing <code>traceparent</code> nas entregas recebidas.
                         </p>
                     </div>
                     <button class="btn btn-sm" id="btn-clear-worker-logs" type="button">Limpar Log do Worker</button>
@@ -298,6 +309,18 @@
                     <div class="form-field">
                         <label for="input-tombstone-ttl">tombstoneTtlMs (Janela Deduplicação ms)</label>
                         <input type="number" min="0" id="input-tombstone-ttl" value="3600000" required>
+                    </div>
+                    <div class="form-field">
+                        <label for="input-cb-threshold">Circuit Breaker failureThreshold</label>
+                        <input type="number" min="1" id="input-cb-threshold" value="4" required>
+                    </div>
+                    <div class="form-field">
+                        <label for="input-cb-open-ms">Circuit Breaker openDurationMs (ms)</label>
+                        <input type="number" min="500" id="input-cb-open-ms" value="12000" required>
+                    </div>
+                    <div class="form-field full">
+                        <label for="input-hmac-secret">HMAC-SHA256 Signing Secret (Zero-Trust Push)</label>
+                        <input type="text" id="input-hmac-secret" placeholder="ex: vortex-hmac-secret-2026">
                     </div>
                     <div class="form-field full">
                         <label for="input-dlq-webhook">Dead Letter Webhook URL (Opcional)</label>

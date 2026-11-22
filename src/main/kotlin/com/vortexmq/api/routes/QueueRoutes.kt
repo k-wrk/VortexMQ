@@ -70,6 +70,8 @@ fun Route.queueRoutes(
                 state = QueueState.RUNNING,
                 rateLimits = req.rateLimits,
                 retryConfig = req.retryConfig,
+                circuitBreakerConfig = req.circuitBreakerConfig,
+                pushAuthConfig = req.pushAuthConfig,
                 deadLetterConfig = req.deadLetterConfig,
                 tombstoneTtlMs = req.tombstoneTtlMs,
                 createdAtMs = now,
@@ -81,7 +83,7 @@ fun Route.queueRoutes(
             call.respond(HttpStatusCode.Created, buildQueueResponse(created))
         }
 
-        // Suporte a ações estilo GCP (:pause, :resume, :purge, :replay-dlq) e rotas REST convencionais
+        // Suporte a ações estilo GCP (:pause, :resume, :purge, :replay-dlq, :reset-circuit)
         post("/{nameAndAction}") {
             val raw = call.parameters["nameAndAction"] ?: throw DomainValidationException("Parâmetro ausente")
             if (!raw.contains(":")) {
@@ -108,6 +110,8 @@ fun Route.queueRoutes(
                     name = name,
                     rateLimits = req.rateLimits,
                     retryConfig = req.retryConfig,
+                    circuitBreakerConfig = req.circuitBreakerConfig,
+                    pushAuthConfig = req.pushAuthConfig,
                     deadLetterConfig = req.deadLetterConfig,
                     tombstoneTtlMs = req.tombstoneTtlMs,
                     nowMs = now
@@ -167,6 +171,14 @@ fun Route.queueRoutes(
                 )!!
                 call.respond(HttpStatusCode.OK, payload)
             }
+
+            post("/reset-circuit") {
+                val name = call.parameters["name"]!!
+                val (_, payload) = handleQueueAction(
+                    name, "reset-circuit", queueRepository, taskRepository, schedulerEngine, ::buildQueueResponse
+                )!!
+                call.respond(HttpStatusCode.OK, payload)
+            }
         }
     }
 }
@@ -215,6 +227,12 @@ private fun handleQueueAction(
                 affectedCount = replayed,
                 message = "$replayed task(s) da DLQ reenfileirada(s) para execução imediata na fila '$queueName'."
             )
+        }
+
+        "reset-circuit" -> {
+            val queue = queueRepository.findByName(queueName) ?: throw QueueNotFoundException(queueName)
+            schedulerEngine.resetCircuitBreaker(queue)
+            HttpStatusCode.OK to buildQueueResponse(queue)
         }
 
         else -> throw DomainValidationException("Ação de fila desconhecida: ':$action'")

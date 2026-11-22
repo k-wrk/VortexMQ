@@ -55,6 +55,15 @@ function formatRelativeTime(targetMs) {
     return `há ${formatDurationMs(-diff)} (${timeStr})`;
 }
 
+function shortTraceId(traceparent) {
+    if (!traceparent) return "—";
+    const parts = traceparent.split("-");
+    if (parts.length >= 2 && parts[1].length >= 12) {
+        return parts[1].substring(0, 12) + "…";
+    }
+    return traceparent.substring(0, 14);
+}
+
 async function loadAllData() {
     try {
         const queues = await apiFetch("/api/v1/queues");
@@ -101,11 +110,16 @@ function renderSidebarQueues() {
         const s = item.stats;
         const isActive = q.name === state.selectedQueueName;
         const badgeClass = q.state === "RUNNING" ? "badge-running" : "badge-paused";
+        const cbState = (s.circuitBreaker && s.circuitBreaker.state) || "CLOSED";
+        const cbBadge = cbState === "OPEN"
+            ? `<span class="badge badge-dead_letter">CB: OPEN</span>`
+            : (cbState === "HALF_OPEN" ? `<span class="badge badge-paused">CB: HALF</span>` : "");
+
         return `
             <div class="queue-item ${isActive ? "active" : ""}" data-queue-name="${q.name}">
                 <div class="queue-item-header">
                     <span class="queue-item-name">${q.name}</span>
-                    <span class="badge ${badgeClass}">${q.state}</span>
+                    <span>${cbBadge} <span class="badge ${badgeClass}">${q.state}</span></span>
                 </div>
                 <div class="queue-item-metrics">
                     <div class="mini-stat">
@@ -146,11 +160,23 @@ function renderActiveQueueSummary() {
     if (!active) return;
 
     const { queue, stats, backoffSchedulePreview, activeTombstonesCount } = active;
+    const cb = stats.circuitBreaker || { state: "CLOSED", consecutiveFailures: 0, failureThreshold: 5 };
 
     document.getElementById("selected-queue-title").textContent = queue.name;
     const stateBadge = document.getElementById("selected-queue-state-badge");
     stateBadge.textContent = queue.state;
     stateBadge.className = `badge ${queue.state === "RUNNING" ? "badge-running" : "badge-paused"}`;
+
+    const cbBadge = document.getElementById("selected-queue-cb-badge");
+    cbBadge.textContent = `CB: ${cb.state}`;
+    cbBadge.className = `badge ${
+        cb.state === "CLOSED" ? "badge-succeeded" : (cb.state === "HALF_OPEN" ? "badge-paused" : "badge-dead_letter")
+    }`;
+
+    const hmacBadge = document.getElementById("selected-queue-hmac-badge");
+    const hasHmac = queue.pushAuthConfig && queue.pushAuthConfig.hmacSecret;
+    hmacBadge.textContent = hasHmac ? "HMAC-SHA256 ATIVO" : "SEM HMAC";
+    hmacBadge.className = `badge ${hasHmac ? "badge-dispatching" : "badge-canceled"}`;
 
     const pauseBtn = document.getElementById("btn-toggle-pause-queue");
     pauseBtn.textContent = queue.state === "RUNNING" ? "Pausar Fila (:pause)" : "Retomar Fila (:resume)";
@@ -169,6 +195,16 @@ function renderActiveQueueSummary() {
         `DISPATCHING no DB: ${stats.dispatchingCount}`;
     const concPct = Math.min(100, Math.round((stats.inFlightCount / queue.rateLimits.maxConcurrentDispatches) * 100));
     document.getElementById("meter-concurrency").style.width = `${concPct}%`;
+
+    // Circuit Breaker Metric Box
+    document.getElementById("metric-cb-state-val").textContent = cb.state;
+    if (cb.state === "OPEN" && cb.openUntilMs) {
+        document.getElementById("metric-cb-failures-sub").textContent =
+            `Reabre p/ HALF_OPEN ${formatRelativeTime(cb.openUntilMs)}`;
+    } else {
+        document.getElementById("metric-cb-failures-sub").textContent =
+            `Falhas seguidas: ${cb.consecutiveFailures} / ${cb.failureThreshold}`;
+    }
 
     // Counts
     document.getElementById("metric-scheduled-val").textContent = String(stats.scheduledCount);
@@ -222,6 +258,7 @@ function renderTasksTable() {
             <th>Estado</th>
             <th>Destino HTTP</th>
             <th>Tentativas</th>
+            <th>Trace ID (W3C)</th>
             <th>Schedule / ETA</th>
             <th>Último Status / Erro</th>
             <th>Ações</th>
@@ -230,7 +267,7 @@ function renderTasksTable() {
 
     const tbody = document.getElementById("tasks-table-body");
     if (!state.tasks || state.tasks.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" class="empty-state">Nenhuma task encontrada para o filtro selecionado.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" class="empty-state">Nenhuma task encontrada para o filtro selecionado.</td></tr>`;
         return;
     }
 
@@ -259,6 +296,7 @@ function renderTasksTable() {
                     </div>
                 </td>
                 <td class="mono-cell">${task.attemptCount} / ${maxAttemptsLabel} (total: ${task.totalExecutionCount})</td>
+                <td class="mono-cell" title="traceparent: ${task.traceparent || ""}">${shortTraceId(task.traceparent)}</td>
                 <td class="mono-cell">${formatRelativeTime(task.scheduleTimeMs)}</td>
                 <td>
                     <div class="error-snippet" title="${task.lastErrorMessage || statusInfo}">
@@ -329,6 +367,10 @@ function renderWorkerFeed() {
             ? "badge-dead_letter"
             : (isOk ? "badge-succeeded" : "badge-paused");
 
+        const hmacBadge = entry.hmacStatus === "VERIFIED"
+            ? `<span class="badge badge-dispatching">HMAC-SHA256 VERIFIED ✓</span>`
+            : (entry.hmacStatus === "INVALID" ? `<span class="badge badge-dead_letter">HMAC INVALID</span>` : "");
+
         const headersText = Object.entries(entry.vortexHeaders || {})
             .map(([k, v]) => `${k}=${v}`)
             .join(" • ");
@@ -338,6 +380,7 @@ function renderWorkerFeed() {
                 <div class="feed-item-top">
                     <span>
                         <span class="badge ${badgeClass}">${isDlqWebhook ? "DLQ WEBHOOK" : `HTTP ${entry.responseStatus}`}</span>
+                        ${hmacBadge}
                         <strong>${entry.method}</strong> ${entry.uri}
                     </span>
                     <span>${new Date(entry.timestampMs).toLocaleTimeString("pt-BR", { hour12: false })}</span>
@@ -396,6 +439,7 @@ function openTaskInspectorModal(detail) {
                         </span>
                         <span>Duração: ${a.durationMs}ms</span>
                     </div>
+                    ${a.traceparent ? `<div class="feed-headers">Child Span W3C traceparent: ${a.traceparent}</div>` : ""}
                     ${a.errorMessage ? `<div style="color: var(--status-crimson); font-family: var(--font-mono); font-size: 12px;">${a.errorMessage}</div>` : ""}
                     ${a.responseSnippet ? `<div class="feed-headers">Resposta Worker: ${a.responseSnippet}</div>` : ""}
                 </div>
@@ -405,9 +449,10 @@ function openTaskInspectorModal(detail) {
     container.innerHTML = `
         <div style="display: flex; flex-direction: column; gap: 12px;">
             <div class="metric-box">
-                <div class="metric-box-label">Metadados &amp; Payload HTTP Push</div>
+                <div class="metric-box-label">Metadados, Distributed Tracing &amp; Payload HTTP Push</div>
                 <div class="mono-cell" style="margin-top: 6px;">
                     <div><strong>ID:</strong> ${task.id}</div>
+                    <div><strong>W3C traceparent (Ingestão):</strong> ${task.traceparent}</div>
                     <div><strong>Estado:</strong> ${task.state} (Ciclo atual: ${task.attemptCount} | Execuções totais: ${task.totalExecutionCount})</div>
                     <div><strong>Endpoint:</strong> ${task.httpRequest.method} ${task.httpRequest.url}</div>
                     <div><strong>Body:</strong> <code>${task.httpRequest.body || "(vazio)"}</code></div>
@@ -423,7 +468,6 @@ function openTaskInspectorModal(detail) {
     document.getElementById("modal-inspector").classList.add("open");
 }
 
-// Architectural Lab Scenario Runners
 async function enqueueScenarioTask(options) {
     const q = state.selectedQueueName;
     if (!q) {
@@ -434,6 +478,35 @@ async function enqueueScenarioTask(options) {
         method: "POST",
         body: JSON.stringify(options)
     });
+}
+
+function connectRealtimeSseStream() {
+    try {
+        const es = new EventSource("/api/v1/events/stream");
+        const statusText = document.getElementById("sse-status-text");
+
+        es.addEventListener("open", () => {
+            statusText.textContent = "SSE Stream: Tempo Real Ativo";
+        });
+
+        es.addEventListener("vortex", (e) => {
+            try {
+                const evt = JSON.parse(e.data);
+                if (evt.type === "CIRCUIT_STATE_CHANGED") {
+                    showToast(evt.message, evt.message.includes("ABRIU"));
+                }
+                loadAllData();
+            } catch (_err) {
+                loadAllData();
+            }
+        });
+
+        es.addEventListener("error", () => {
+            statusText.textContent = "SSE Stream: Reconectando...";
+        });
+    } catch (_e) {
+        // Fallback polling continues working
+    }
 }
 
 function setupEventListeners() {
@@ -457,6 +530,18 @@ function setupEventListeners() {
         try {
             await apiFetch(`/api/v1/queues/${encodeURIComponent(active.queue.name)}/${action}`, { method: "POST" });
             showToast(`Fila '${active.queue.name}' → ${action.toUpperCase()}`);
+            await loadAllData();
+        } catch (err) {
+            showToast(err.message, true);
+        }
+    });
+
+    document.getElementById("btn-reset-circuit").addEventListener("click", async () => {
+        const q = state.selectedQueueName;
+        if (!q) return;
+        try {
+            await apiFetch(`/api/v1/queues/${encodeURIComponent(q)}/reset-circuit`, { method: "POST" });
+            showToast(`Circuit Breaker da fila '${q}' resetado para CLOSED.`);
             await loadAllData();
         } catch (err) {
             showToast(err.message, true);
@@ -487,17 +572,17 @@ function setupEventListeners() {
         }
     });
 
-    // Lab Scenario 1: Immediate 200 OK
+    // Lab Scenario 1: Immediate 200 OK + HMAC + W3C Trace
     document.getElementById("btn-scenario-success").addEventListener("click", async () => {
         try {
             const created = await enqueueScenarioTask({
                 httpRequest: {
                     method: "POST",
                     url: defaultMockWorkerUrl("?status=200&delayMs=120"),
-                    body: JSON.stringify({ scenario: "IMMEDIATE_SUCCESS", timestamp: Date.now() })
+                    body: JSON.stringify({ scenario: "IMMEDIATE_SUCCESS_HMAC_TRACE", timestamp: Date.now() })
                 }
             });
-            showToast(`Task '${created.taskName}' disparada para entrega imediata (200 OK)!`);
+            showToast(`Task '${created.taskName}' disparada com HMAC-SHA256 e W3C traceparent!`);
             setTimeout(loadAllData, 250);
         } catch (err) {
             showToast(err.message, true);
@@ -550,7 +635,6 @@ function setupEventListeners() {
                     body: JSON.stringify({ orderId: deterministicName, idempotencyCheck: true })
                 }
             });
-            // Segunda chamada imediata com o MESMO taskName -> deve disparar HTTP 409 Conflict!
             await enqueueScenarioTask({
                 name: deterministicName,
                 httpRequest: {
@@ -583,7 +667,7 @@ function setupEventListeners() {
         }
     });
 
-    // Lab Scenario 6: Burst 8 slow tasks (Little's Law & Concurrency Semaphore)
+    // Lab Scenario 6: Burst 8 slow tasks
     document.getElementById("btn-scenario-burst").addEventListener("click", async () => {
         try {
             const batchId = Math.floor(Math.random() * 900 + 100);
@@ -622,6 +706,7 @@ function setupEventListeners() {
         const nameInput = document.getElementById("input-queue-name");
         nameInput.value = "";
         nameInput.disabled = false;
+        document.getElementById("input-hmac-secret").value = "vortex-hmac-secret-2026";
         document.getElementById("input-dlq-webhook").value = defaultMockDlqUrl();
         modalQueue.classList.add("open");
     });
@@ -644,6 +729,9 @@ function setupEventListeners() {
         document.getElementById("input-max-backoff").value = q.retryConfig.maxBackoffMs;
         document.getElementById("input-max-doublings").value = q.retryConfig.maxDoublings;
         document.getElementById("input-tombstone-ttl").value = q.tombstoneTtlMs;
+        document.getElementById("input-cb-threshold").value = q.circuitBreakerConfig ? q.circuitBreakerConfig.failureThreshold : 5;
+        document.getElementById("input-cb-open-ms").value = q.circuitBreakerConfig ? q.circuitBreakerConfig.openDurationMs : 15000;
+        document.getElementById("input-hmac-secret").value = (q.pushAuthConfig && q.pushAuthConfig.hmacSecret) || "";
         document.getElementById("input-dlq-webhook").value = q.deadLetterConfig.webhookUrl || "";
         modalQueue.classList.add("open");
     });
@@ -667,6 +755,14 @@ function setupEventListeners() {
                 minBackoffMs: parseInt(document.getElementById("input-min-backoff").value, 10),
                 maxBackoffMs: parseInt(document.getElementById("input-max-backoff").value, 10),
                 maxDoublings: parseInt(document.getElementById("input-max-doublings").value, 10)
+            },
+            circuitBreakerConfig: {
+                enabled: true,
+                failureThreshold: parseInt(document.getElementById("input-cb-threshold").value, 10),
+                openDurationMs: parseInt(document.getElementById("input-cb-open-ms").value, 10)
+            },
+            pushAuthConfig: {
+                hmacSecret: document.getElementById("input-hmac-secret").value.trim() || null
             },
             deadLetterConfig: {
                 webhookUrl: document.getElementById("input-dlq-webhook").value.trim() || null
@@ -740,5 +836,6 @@ function setupEventListeners() {
 document.addEventListener("DOMContentLoaded", () => {
     setupEventListeners();
     loadAllData();
-    setInterval(loadAllData, 1000);
+    connectRealtimeSseStream();
+    setInterval(loadAllData, 1500);
 });

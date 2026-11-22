@@ -17,6 +17,11 @@ object QueuesTable : Table("queues") {
     val minBackoffMs = long("min_backoff_ms")
     val maxBackoffMs = long("max_backoff_ms")
     val maxDoublings = integer("max_doublings")
+    val cbEnabled = bool("cb_enabled").default(true)
+    val cbFailureThreshold = integer("cb_failure_threshold").default(5)
+    val cbOpenDurationMs = long("cb_open_duration_ms").default(15_000L)
+    val hmacSecret = text("hmac_secret").nullable()
+    val bearerToken = text("bearer_token").nullable()
     val tombstoneTtlMs = long("tombstone_ttl_ms")
     val deadLetterWebhookUrl = text("dead_letter_webhook_url").nullable()
     val createdAtMs = long("created_at_ms")
@@ -40,6 +45,7 @@ object TasksTable : Table("tasks") {
     val body = text("body").nullable()
     val scheduleTimeMs = long("schedule_time_ms")
     val dispatchDeadlineMs = long("dispatch_deadline_ms")
+    val traceparent = varchar("traceparent", 64).default("00-00000000000000000000000000000001-0000000000000001-01")
     val attemptCount = integer("attempt_count")
     val totalExecutionCount = integer("total_execution_count")
     val firstAttemptAtMs = long("first_attempt_at_ms").nullable()
@@ -76,6 +82,7 @@ object TaskAttemptsTable : Table("task_attempts") {
     val errorMessage = text("error_message").nullable()
     val outcome = varchar("outcome", 32)
     val nextScheduleTimeMs = long("next_schedule_time_ms").nullable()
+    val traceparent = varchar("traceparent", 64).nullable()
 
     override val primaryKey = PrimaryKey(id)
 
@@ -86,8 +93,6 @@ object TaskAttemptsTable : Table("task_attempts") {
 
 /**
  * Tabela de Tombstones (Lápides de Deduplicação).
- * Mesmo que uma task seja concluída rapidamente ou deletada, o par `(queue_name, task_name)` permanece
- * reservado até `expires_at_ms`, impedindo a criação de tasks duplicadas (padrão GCP Cloud Tasks).
  */
 object TaskTombstonesTable : Table("task_tombstones") {
     val queueName = varchar("queue_name", 128).references(QueuesTable.name, onDelete = ReferenceOption.CASCADE)

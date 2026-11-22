@@ -1,6 +1,8 @@
 package com.vortexmq.port
 
+import com.vortexmq.domain.model.CircuitBreakerConfig
 import com.vortexmq.domain.model.DeadLetterConfig
+import com.vortexmq.domain.model.PushAuthConfig
 import com.vortexmq.domain.model.Queue
 import com.vortexmq.domain.model.QueueState
 import com.vortexmq.domain.model.RateLimits
@@ -18,6 +20,8 @@ interface QueueRepository {
         name: String,
         rateLimits: RateLimits? = null,
         retryConfig: RetryConfig? = null,
+        circuitBreakerConfig: CircuitBreakerConfig? = null,
+        pushAuthConfig: PushAuthConfig? = null,
         deadLetterConfig: DeadLetterConfig? = null,
         tombstoneTtlMs: Long? = null,
         nowMs: Long
