@@ -10,7 +10,7 @@ val flywayVersion = "11.8.2"
 plugins {
     kotlin("jvm") version "2.1.21"
     kotlin("plugin.serialization") version "2.1.21"
-    id("io.ktor.plugin") version "3.1.3"
+    id("io.ktor.plugin") version "3.6.2"
     application
 }
 
