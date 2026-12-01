@@ -1,0 +1,118 @@
+[project]
+site_name = "VortexMQ Documentation"
+site_url = "https://k-wrk.github.io/VortexMQ/"
+site_description = "Technical and architectural documentation for VortexMQ — a production-ready, open-source HTTP Push Task Queue inspired by GCP Cloud Tasks, built with Kotlin 2.1, Ktor 3, Coroutines, Flyway, and SQLite WAL."
+site_author = "k-wrk"
+repo_url = "https://github.com/k-wrk/VortexMQ"
+repo_name = "k-wrk/VortexMQ"
+edit_uri = "edit/main/docs/"
+docs_dir = "docs"
+site_dir = "site"
+extra_css = [
+  "stylesheets/vortexmq.css",
+]
+
+nav = [
+  { "Home" = "index.md" },
+  { "Production Guide" = "production-guide.md" },
+  { "Architecture & ADRs" = [
+    { "Architecture Overview" = "ARCHITECTURE.md" },
+    { "ADR-001: Hexagonal & Little's Law" = "ADR-001-hexagonal-and-push-orchestration.md" },
+    { "ADR-002: At-Least-Once, Tombstones & Lease Reaper" = "ADR-002-at-least-once-tombstones-and-leases.md" },
+    { "ADR-003: 2-Phase Backoff, Circuit Breaker & DLQ" = "ADR-003-resilience-backoff-and-circuit-breaker.md" },
+    { "ADR-004: Reactive Scheduler & SQLite WAL" = "ADR-004-reactive-scheduler-and-sqlite-wal.md" },
+    { "ADR-005: HMAC-SHA256 & W3C Tracing" = "ADR-005-zero-trust-hmac-and-distributed-tracing.md" },
+    { "ADR-006: Retry-After, Priority & Graceful Drain" = "ADR-006-cooperative-backpressure-priority-and-graceful-drain.md" },
+  ]},
+  { "REST API & SSE" = "api-reference.md" },
+  { "Dashboard & Chaos Lab" = "dashboard-guide.md" },
+  { "Operations & Testing" = "operations-and-testing.md" },
+  { "Changelog & Blog" = [
+    "blog/index.md",
+  ]},
+]
+
+[project.theme]
+language = "en"
+logo = "assets/logo.svg"
+favicon = "assets/logo.svg"
+features = [
+  "announce.dismiss",
+  "content.code.annotate",
+  "content.code.copy",
+  "content.code.select",
+  "content.tabs.link",
+  "content.tooltips",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.instant.prefetch",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.tabs",
+  "navigation.tabs.sticky",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+]
+
+[project.theme.font]
+text = "Plus Jakarta Sans"
+code = "JetBrains Mono"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "green"
+accent = "teal"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "green"
+accent = "teal"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/k-wrk/VortexMQ"
+
+[project.plugins.blog]
+blog_dir = "blog"
+post_date_format = "long"
+post_readtime = true
+archive = true
+categories = true
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+toc.permalink = true
+pymdownx.arithmatex.generic = true
+pymdownx.betterem = {}
+pymdownx.caret = {}
+pymdownx.details = {}
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.magiclink = {}
+pymdownx.mark = {}
+pymdownx.smartsymbols = {}
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tabbed.alternate_style = true
+pymdownx.tabbed.combine_header_slug = true
+pymdownx.tasklist.custom_checkbox = true
+pymdownx.tilde = {}

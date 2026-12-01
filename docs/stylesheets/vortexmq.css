@@ -1,0 +1,620 @@
+/* ========================================================================= */
+/* VORTEXMQ ZENSICAL THEME — ALIGNED WITH VORTEXMQ CONTROL PLANE DASHBOARD   */
+/* Design System: Soft-Light Frosted Mint + Deep Mint-Obsidian Dark Mode     */
+/* ========================================================================= */
+
+:root,
+[data-md-color-scheme="default"] {
+  /* VortexMQ Dashboard Tokens (Light) */
+  --vortex-canvas: #f2f6f5;
+  --vortex-wash-1: rgba(74, 222, 128, 0.16);
+  --vortex-wash-2: rgba(56, 189, 248, 0.10);
+  --vortex-surface: #ffffff;
+  --vortex-surface-soft: #f8faf9;
+  --vortex-surface-hover: #f1f5f3;
+  --vortex-chrome: rgba(255, 255, 255, 0.86);
+
+  --vortex-border: rgba(15, 23, 42, 0.07);
+  --vortex-border-strong: rgba(15, 23, 42, 0.13);
+
+  --vortex-text: #0f172a;
+  --vortex-text-secondary: #475569;
+  --vortex-text-muted: #64748b;
+
+  --vortex-emerald: #22c55e;
+  --vortex-emerald-bright: #4ade80;
+  --vortex-emerald-dark: #16a34a;
+  --vortex-emerald-deep: #15803d;
+  --vortex-emerald-soft: rgba(34, 197, 94, 0.13);
+  --vortex-emerald-border: rgba(34, 197, 94, 0.28);
+
+  --vortex-blue: #2563eb;
+  --vortex-blue-soft: rgba(37, 99, 235, 0.11);
+  --vortex-amber: #d97706;
+  --vortex-amber-soft: rgba(245, 158, 11, 0.14);
+  --vortex-rose: #dc2626;
+  --vortex-rose-soft: rgba(239, 68, 68, 0.12);
+
+  --vortex-shadow-card: 0 10px 30px rgba(15, 23, 42, 0.045), 0 1px 3px rgba(15, 23, 42, 0.03);
+  --vortex-shadow-chrome: 0 8px 24px rgba(15, 23, 42, 0.05);
+
+  /* Map to Zensical / Material Tokens */
+  --md-hue: 158deg;
+  --md-default-bg-color: var(--vortex-canvas);
+  --md-default-bg-color--light: var(--vortex-chrome);
+  --md-default-bg-color--lighter: rgba(255, 255, 255, 0.55);
+  --md-default-bg-color--lightest: rgba(255, 255, 255, 0.25);
+
+  --md-default-fg-color: var(--vortex-text);
+  --md-default-fg-color--light: var(--vortex-text-secondary);
+  --md-default-fg-color--lighter: var(--vortex-text-muted);
+  --md-default-fg-color--lightest: var(--vortex-border);
+
+  --md-primary-fg-color: var(--vortex-emerald-dark);
+  --md-primary-fg-color--light: var(--vortex-emerald);
+  --md-primary-fg-color--dark: var(--vortex-emerald-deep);
+  --md-primary-bg-color: #ffffff;
+  --md-primary-bg-color--light: rgba(255, 255, 255, 0.75);
+
+  --md-accent-fg-color: var(--vortex-emerald-dark);
+  --md-accent-fg-color--transparent: var(--vortex-emerald-soft);
+  --md-accent-bg-color: #ffffff;
+  --md-accent-bg-color--light: rgba(255, 255, 255, 0.75);
+
+  --md-typeset-color: var(--vortex-text);
+  --md-typeset-a-color: var(--vortex-emerald-dark);
+  --md-typeset-table-color: var(--vortex-border);
+  --md-typeset-table-color--light: var(--vortex-surface-soft);
+
+  --md-code-bg-color: var(--vortex-surface-soft);
+  --md-code-bg-color--light: rgba(248, 250, 249, 0.85);
+  --md-code-bg-color--lighter: rgba(248, 250, 249, 0.55);
+  --md-code-fg-color: #1e293b;
+  --md-code-hl-color: var(--vortex-emerald);
+  --md-code-hl-color--light: var(--vortex-emerald-soft);
+
+  --md-admonition-bg-color: var(--vortex-surface-soft);
+  --md-admonition-fg-color: var(--vortex-text);
+
+  --md-footer-bg-color: var(--vortex-chrome);
+  --md-footer-bg-color--dark: var(--vortex-surface);
+
+  --color-foreground: 15 23 42;
+  --color-background: 255 255 255;
+  --color-background-subtle: 248 250 249;
+  --color-backdrop: 242 246 245;
+
+  --md-shadow-z1: var(--vortex-shadow-card);
+  --md-shadow-z2: 0 12px 28px rgba(15, 23, 42, 0.08);
+  --md-shadow-z3: 0 24px 64px rgba(15, 23, 42, 0.16);
+}
+
+[data-md-color-scheme="slate"] {
+  /* VortexMQ Dashboard Tokens (Dark) */
+  --vortex-canvas: #0b1113;
+  --vortex-wash-1: rgba(34, 197, 94, 0.09);
+  --vortex-wash-2: rgba(56, 189, 248, 0.06);
+  --vortex-surface: #121a1d;
+  --vortex-surface-soft: #182327;
+  --vortex-surface-hover: #1f2d32;
+  --vortex-chrome: rgba(18, 26, 29, 0.90);
+
+  --vortex-border: rgba(255, 255, 255, 0.07);
+  --vortex-border-strong: rgba(255, 255, 255, 0.14);
+
+  --vortex-text: #f1f5f9;
+  --vortex-text-secondary: #94a3b8;
+  --vortex-text-muted: #64748b;
+
+  --vortex-emerald: #22c55e;
+  --vortex-emerald-bright: #4ade80;
+  --vortex-emerald-dark: #16a34a;
+  --vortex-emerald-deep: #15803d;
+  --vortex-emerald-soft: rgba(34, 197, 94, 0.16);
+  --vortex-emerald-border: rgba(74, 222, 128, 0.28);
+
+  --vortex-blue: #60a5fa;
+  --vortex-blue-soft: rgba(59, 130, 246, 0.16);
+  --vortex-amber: #fbbf24;
+  --vortex-amber-soft: rgba(245, 158, 11, 0.16);
+  --vortex-rose: #f87171;
+  --vortex-rose-soft: rgba(239, 68, 68, 0.16);
+
+  --vortex-shadow-card: 0 12px 32px rgba(0, 0, 0, 0.35);
+  --vortex-shadow-chrome: 0 10px 28px rgba(0, 0, 0, 0.40);
+
+  /* Map to Zensical / Material Tokens */
+  --md-hue: 192deg;
+  --md-default-bg-color: var(--vortex-canvas);
+  --md-default-bg-color--light: var(--vortex-chrome);
+  --md-default-bg-color--lighter: rgba(18, 26, 29, 0.65);
+  --md-default-bg-color--lightest: rgba(18, 26, 29, 0.30);
+
+  --md-default-fg-color: var(--vortex-text);
+  --md-default-fg-color--light: var(--vortex-text-secondary);
+  --md-default-fg-color--lighter: var(--vortex-text-muted);
+  --md-default-fg-color--lightest: var(--vortex-border);
+
+  --md-primary-fg-color: var(--vortex-emerald-bright);
+  --md-primary-fg-color--light: #86efac;
+  --md-primary-fg-color--dark: var(--vortex-emerald);
+  --md-primary-bg-color: #052e16;
+  --md-primary-bg-color--light: rgba(5, 46, 22, 0.75);
+
+  --md-accent-fg-color: var(--vortex-emerald-bright);
+  --md-accent-fg-color--transparent: var(--vortex-emerald-soft);
+  --md-accent-bg-color: #052e16;
+  --md-accent-bg-color--light: rgba(5, 46, 22, 0.75);
+
+  --md-typeset-color: var(--vortex-text);
+  --md-typeset-a-color: var(--vortex-emerald-bright);
+  --md-typeset-table-color: var(--vortex-border);
+  --md-typeset-table-color--light: var(--vortex-surface-soft);
+
+  --md-code-bg-color: var(--vortex-surface-soft);
+  --md-code-bg-color--light: rgba(24, 35, 39, 0.90);
+  --md-code-bg-color--lighter: rgba(24, 35, 39, 0.55);
+  --md-code-fg-color: #e2e8f0;
+  --md-code-hl-color: var(--vortex-emerald-bright);
+  --md-code-hl-color--light: var(--vortex-emerald-soft);
+
+  --md-admonition-bg-color: var(--vortex-surface-soft);
+  --md-admonition-fg-color: var(--vortex-text);
+
+  --md-footer-bg-color: var(--vortex-chrome);
+  --md-footer-bg-color--dark: var(--vortex-surface);
+
+  --color-foreground: 241 245 249;
+  --color-background: 18 26 29;
+  --color-background-subtle: 24 35 39;
+  --color-backdrop: 11 17 19;
+
+  --md-shadow-z1: var(--vortex-shadow-card);
+  --md-shadow-z2: 0 14px 30px rgba(0, 0, 0, 0.45);
+  --md-shadow-z3: 0 28px 72px rgba(0, 0, 0, 0.65);
+}
+
+/* ========================================================================= */
+/* FROSTED MINT CANVAS WITH AMBIENT RADIAL WASHES                            */
+/* ========================================================================= */
+body {
+  background-color: var(--vortex-canvas);
+  background-image:
+    radial-gradient(circle at 8% 12%, var(--vortex-wash-1) 0%, transparent 42%),
+    radial-gradient(circle at 86% 18%, var(--vortex-wash-1) 0%, transparent 36%),
+    radial-gradient(circle at 50% 95%, var(--vortex-wash-2) 0%, transparent 45%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ========================================================================= */
+/* FROSTED HEADER & STICKY NAVIGATION TABS                                   */
+/* ========================================================================= */
+.md-header {
+  background-color: var(--vortex-chrome);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--vortex-border);
+  box-shadow: var(--vortex-shadow-chrome);
+}
+
+.md-header__button.md-logo {
+  padding: 0.25rem;
+}
+
+.md-header__button.md-logo img,
+.md-header__button.md-logo svg {
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(34, 197, 94, 0.30);
+  transition: transform 0.15s ease;
+}
+
+.md-header__button.md-logo:hover img,
+.md-header__button.md-logo:hover svg {
+  transform: translateY(-1px);
+}
+
+.md-header__title {
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+.md-tabs {
+  background-color: var(--vortex-chrome);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--vortex-border);
+}
+
+.md-tabs__link {
+  font-weight: 600;
+  font-size: 0.72rem;
+  letter-spacing: -0.01em;
+  color: var(--vortex-text-secondary);
+  opacity: 1;
+  transition: color 0.15s ease;
+}
+
+.md-tabs__link:hover,
+.md-tabs__link:focus {
+  color: var(--vortex-text);
+}
+
+.md-tabs__item--active .md-tabs__link {
+  color: var(--md-primary-fg-color);
+  font-weight: 700;
+}
+
+/* Search Input — Dashboard Pill Style */
+.md-search__form {
+  background-color: var(--vortex-surface);
+  border: 1px solid var(--vortex-border-strong);
+  border-radius: 999px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.md-search__form:hover {
+  border-color: var(--vortex-emerald-border);
+}
+
+[data-md-toggle="search"]:checked ~ .md-header .md-search__form {
+  background-color: var(--vortex-surface);
+  border-color: var(--vortex-emerald);
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 0 0 3px var(--vortex-emerald-soft);
+}
+
+.md-search__output {
+  background-color: var(--vortex-surface);
+  border: 1px solid var(--vortex-border);
+  border-radius: 0 0 16px 16px;
+  box-shadow: var(--md-shadow-z3);
+}
+
+/* ========================================================================= */
+/* MAIN CONTENT STAGE — FLOATING SOFT-CARD ARTICLE SURFACE                   */
+/* ========================================================================= */
+.md-main__inner {
+  margin-top: 1.25rem;
+  margin-bottom: 2rem;
+}
+
+.md-content__inner {
+  background-color: var(--vortex-surface);
+  border: 1px solid var(--vortex-border);
+  border-radius: 22px;
+  box-shadow: var(--vortex-shadow-card);
+  padding: 2rem 2.25rem 2.5rem;
+  margin: 0 0.8rem 1.5rem;
+}
+
+@media screen and (max-width: 76.2344em) {
+  .md-content__inner {
+    margin: 0 0.5rem 1.25rem;
+    padding: 1.5rem 1.35rem 2rem;
+    border-radius: 18px;
+  }
+}
+
+/* Sidebars — Clean Rail Feel */
+@media screen and (min-width: 76.25em) {
+  /* Collapse empty left sidebar on standalone top-level tab pages */
+  .md-sidebar--primary:not(:has(.md-nav__item--active.md-nav__item--nested)) {
+    display: none;
+  }
+
+  [dir="ltr"] .md-sidebar--primary:not(:has(.md-nav__item--active.md-nav__item--nested)) ~ .md-content > .md-content__inner {
+    margin-left: 0.4rem;
+  }
+}
+
+.md-sidebar__scrollwrap {
+  padding-top: 0.25rem;
+}
+
+.md-nav__title {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--vortex-text);
+}
+
+.md-nav__link {
+  border-radius: 10px;
+  padding: 0.32rem 0.6rem;
+  margin: 0.08rem 0;
+  color: var(--vortex-text-secondary);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.md-nav__link:hover {
+  background-color: var(--vortex-surface-hover);
+  color: var(--vortex-text);
+}
+
+.md-nav__item .md-nav__link--active {
+  background-color: var(--vortex-emerald-soft);
+  color: var(--md-primary-fg-color);
+  font-weight: 700;
+}
+
+/* Mobile drawer */
+@media screen and (max-width: 76.2344em) {
+  .md-nav--primary,
+  .md-nav--primary .md-nav {
+    background-color: var(--vortex-surface);
+  }
+}
+
+/* ========================================================================= */
+/* TYPOGRAPHY & PROSE — EDITORIAL PRECISION                                  */
+/* ========================================================================= */
+.md-typeset h1 {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--vortex-text);
+  margin-bottom: 1.15rem;
+}
+
+.md-typeset h2 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--vortex-text);
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--vortex-border);
+}
+
+.md-typeset h3,
+.md-typeset h4 {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--vortex-text);
+}
+
+.md-typeset hr {
+  border-bottom: 1px solid var(--vortex-border);
+}
+
+.md-typeset a {
+  font-weight: 500;
+  text-underline-offset: 3px;
+}
+
+.md-typeset a:hover {
+  color: var(--vortex-emerald-deep);
+}
+
+[data-md-color-scheme="slate"] .md-typeset a:hover {
+  color: #86efac;
+}
+
+/* ========================================================================= */
+/* CODE BLOCKS, INLINE CODE & CONTENT TABS                                   */
+/* ========================================================================= */
+.md-typeset code {
+  background-color: var(--vortex-surface-soft);
+  border: 1px solid var(--vortex-border);
+  border-radius: 6px;
+  padding: 0.1em 0.38em;
+  font-size: 0.84em;
+}
+
+.md-typeset pre > code {
+  background-color: var(--vortex-surface-soft);
+  border: 1px solid var(--vortex-border);
+  border-radius: 14px;
+  padding: 1rem 1.15rem;
+}
+
+.md-typeset .highlighttable,
+.md-typeset .highlight {
+  border-radius: 14px;
+}
+
+.md-typeset .tabbed-set {
+  border: 1px solid var(--vortex-border);
+  border-radius: 16px;
+  background-color: var(--vortex-surface-soft);
+  padding: 0.25rem 0.75rem 0.75rem;
+}
+
+.md-typeset .tabbed-labels {
+  box-shadow: 0 -1px 0 var(--vortex-border) inset;
+}
+
+.md-typeset .tabbed-labels > label {
+  font-weight: 600;
+  color: var(--vortex-text-secondary);
+}
+
+.md-typeset .tabbed-set > input:checked + label,
+.md-typeset .tabbed-labels > label:hover {
+  color: var(--md-primary-fg-color);
+}
+
+/* ========================================================================= */
+/* TABLES — DASHBOARD CARD-FRAMED TABLES                                     */
+/* ========================================================================= */
+.md-typeset table:not([class]) {
+  background-color: var(--vortex-surface);
+  border: 1px solid var(--vortex-border);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.025);
+}
+
+.md-typeset table:not([class]) th {
+  background-color: var(--vortex-surface-soft);
+  color: var(--vortex-text-secondary);
+  font-weight: 700;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--vortex-border-strong);
+}
+
+.md-typeset table:not([class]) td {
+  border-top: 1px solid var(--vortex-border);
+}
+
+.md-typeset table:not([class]) tbody tr:hover {
+  background-color: var(--vortex-surface-hover);
+}
+
+/* ========================================================================= */
+/* ADMONITIONS & DETAILS — FROSTED SEMANTIC CALLOUTS                         */
+/* ========================================================================= */
+.md-typeset .admonition,
+.md-typeset details {
+  border-radius: 16px;
+  border: 1px solid var(--vortex-border);
+  border-left-width: 4px;
+  background-color: var(--vortex-surface-soft);
+  box-shadow: none;
+}
+
+.md-typeset .admonition-title,
+.md-typeset summary {
+  border-top-right-radius: 15px;
+  font-weight: 700;
+}
+
+.md-typeset .admonition.tip,
+.md-typeset details.tip,
+.md-typeset .admonition.success,
+.md-typeset details.success {
+  border-left-color: var(--vortex-emerald);
+}
+
+.md-typeset .admonition.tip > .admonition-title,
+.md-typeset details.tip > summary,
+.md-typeset .admonition.success > .admonition-title,
+.md-typeset details.success > summary {
+  background-color: var(--vortex-emerald-soft);
+}
+
+.md-typeset .admonition.info,
+.md-typeset details.info,
+.md-typeset .admonition.note,
+.md-typeset details.note {
+  border-left-color: var(--vortex-blue);
+}
+
+.md-typeset .admonition.info > .admonition-title,
+.md-typeset details.info > summary,
+.md-typeset .admonition.note > .admonition-title,
+.md-typeset details.note > summary {
+  background-color: var(--vortex-blue-soft);
+}
+
+.md-typeset .admonition.warning,
+.md-typeset details.warning {
+  border-left-color: var(--vortex-amber);
+}
+
+.md-typeset .admonition.warning > .admonition-title,
+.md-typeset details.warning > summary {
+  background-color: var(--vortex-amber-soft);
+}
+
+.md-typeset .admonition.danger,
+.md-typeset details.danger,
+.md-typeset .admonition.failure,
+.md-typeset details.failure {
+  border-left-color: var(--vortex-rose);
+}
+
+.md-typeset .admonition.danger > .admonition-title,
+.md-typeset details.danger > summary,
+.md-typeset .admonition.failure > .admonition-title,
+.md-typeset details.failure > summary {
+  background-color: var(--vortex-rose-soft);
+}
+
+/* ========================================================================= */
+/* BUTTONS, SCREENSHOTS & MERMAID DIAGRAMS                                   */
+/* ========================================================================= */
+.md-typeset .md-button {
+  border-radius: 999px;
+  font-weight: 600;
+  border: 1px solid var(--vortex-border-strong);
+  background-color: var(--vortex-surface);
+  color: var(--vortex-text);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+.md-typeset .md-button:hover {
+  background-color: var(--vortex-surface-hover);
+  border-color: var(--vortex-emerald-border);
+  transform: translateY(-1px);
+}
+
+.md-typeset .md-button--primary {
+  background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(34, 197, 94, 0.28);
+}
+
+.md-typeset .md-button--primary:hover {
+  background: linear-gradient(135deg, #4ade80 0%, #22c55e 100%);
+  color: #052e16;
+  box-shadow: 0 8px 20px rgba(34, 197, 94, 0.35);
+}
+
+.md-typeset img:not(.twemoji) {
+  border-radius: 16px;
+  border: 1px solid var(--vortex-border);
+  box-shadow: var(--vortex-shadow-card);
+}
+
+.md-typeset .mermaid {
+  background-color: var(--vortex-surface-soft);
+  border: 1px solid var(--vortex-border);
+  border-radius: 16px;
+  padding: 1rem;
+}
+
+/* Back-to-top Pill */
+.md-top {
+  background-color: var(--vortex-chrome);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--vortex-border-strong);
+  border-radius: 999px;
+  color: var(--vortex-text);
+  box-shadow: var(--vortex-shadow-card);
+}
+
+.md-top:hover {
+  background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+/* ========================================================================= */
+/* FOOTER — FROSTED GLASS CONTINUITY                                         */
+/* ========================================================================= */
+.md-footer {
+  background-color: var(--vortex-chrome);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border-top: 1px solid var(--vortex-border);
+}
+
+.md-footer-meta {
+  background-color: transparent;
+}
+
+.md-footer__link {
+  border-radius: 14px;
+  padding: 0.4rem 0.75rem;
+  transition: background-color 0.15s ease;
+}
+
+.md-footer__link:hover {
+  background-color: var(--vortex-surface-hover);
+  opacity: 1;
+}

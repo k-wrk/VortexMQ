@@ -1,0 +1,12 @@
+.git
+.github
+.gradle
+.idea
+.cache
+build
+site
+docs
+*.db
+*.db-wal
+*.db-shm
+*.log

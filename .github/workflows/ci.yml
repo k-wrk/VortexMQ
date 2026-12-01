@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run tests and build Fat JAR
+        run: ./gradlew check buildFatJar --no-daemon
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-report
+          path: build/reports/tests/test
+
+  docker-smoke-test:
+    runs-on: ubuntu-latest
+    needs: build-and-test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t vortexmq:ci .
+
+      - name: Smoke test container startup and health probes
+        run: |
+          docker run -d --name vortexmq-ci -p 8080:8080 \
+            -e VORTEXMQ_MODE=production \
+            -e VORTEXMQ_API_KEYS=ci-smoke-key \
+            vortexmq:ci
+          trap "docker logs vortexmq-ci || true; docker rm -f vortexmq-ci || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/api/v1/health/ready; then
+              echo ""
+              break
+            fi
+            sleep 1
+          done
+          # Verify unauthenticated request is rejected with 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/queues)" = "401"
+          # Verify authenticated request succeeds with 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-API-Key: ci-smoke-key' http://127.0.0.1:8080/api/v1/queues)" = "200"
