@@ -1,67 +1,67 @@
-# ADR-002: Garantias de Entrega (At-Least-Once), Padrão Tombstone e Lease Reaper
+# ADR-002: Delivery Guarantees (At-Least-Once), Tombstone Pattern & Lease Reaper
 
-- **Status:** Aceito e Implementado
-- **Contexto:** Prevenção de perda de mensagens e prevenção de duplicidade em falhas de rede ou quedas do processo orquestrador.
-
----
-
-## 1. Contexto e O Problema dos Dois Generais
-
-Em qualquer sistema distribuído que se comunica por rede não-confiável (como HTTP sobre TCP/IP), é matematicamente impossível garantir entrega **Exactly-Once (Exatamente Uma Vez)** pura sem um protocolo transacional de duas fases (2PC) compartilhado entre o orquestrador e o worker.
-
-Considere o seguinte cenário real:
-1. O VortexMQ envia `POST /pagamentos` para o worker.
-2. O worker debita o cartão do cliente, faz `COMMIT` no banco dele e envia `HTTP 200 OK`.
-3. A conexão TCP cai 1 milissegundo antes de o pacote `200 OK` chegar ao VortexMQ (ou o próprio processo do VortexMQ sofre uma queda de energia).
-
-Do ponto de vista do VortexMQ, a chamada falhou por timeout. Ele tem duas escolhas:
-- **Não tentar novamente (*At-Most-Once*):** Corremos o risco de perder a tarefa caso o erro tenha ocorrido *antes* de o worker processar.
-- **Tentar novamente (*At-Least-Once*):** Garantimos que nenhuma tarefa é perdida, mas o worker pode receber a mesma tarefa mais de uma vez.
+- **Status:** Accepted and Implemented
+- **Context:** Preventing message loss and duplicate creation across network failures or orchestrator process crashes.
 
 ---
 
-## 2. Decisão Arquitetural
+## 1. Context and the Two Generals' Problem
 
-Seguindo a arquitetura do **GCP Cloud Tasks**, adotamos a garantia **At-Least-Once Delivery** blindada por três mecanismos complementares:
+In any distributed system communicating over an unreliable network (such as HTTP over TCP/IP), it is mathematically impossible to guarantee pure **Exactly-Once** delivery without a shared two-phase commit (2PC) protocol between orchestrator and worker.
 
-### 2.1. Deduplicação na Ingestão via Padrão *Tombstone* (Lápide)
+Consider this real-world failure scenario:
+1. VortexMQ sends `POST /payments` to the worker.
+2. The worker charges the customer's card, commits to its database, and sends `HTTP 200 OK`.
+3. The TCP connection drops 1 millisecond before the `200 OK` packet reaches VortexMQ (or the VortexMQ process loses power).
 
-Quando o serviço produtor sofre uma instabilidade de rede ao chamar `POST /api/v1/queues/{queue}/tasks`, ele frequentemente reenvia a requisição de criação da task.
-Se a primeira requisição já tiver criado a task — e pior, se a task já tiver sido executada em `20ms` e concluída ou cancelada — como impedir que a segunda requisição crie uma task duplicada?
+From VortexMQ's perspective, the call timed out. It has two options:
+- **Do not retry (*At-Most-Once*):** Risk silently losing the task if the failure happened *before* the worker processed it.
+- **Retry (*At-Least-Once*):** Guarantee no task is ever lost, accepting that the worker may receive the same task more than once.
 
-**Solução ([`TaskTombstonesTable`](../src/main/kotlin/com/vortexmq/infrastructure/persistence/Tables.kt#L94-L105)):**
-- Quando o produtor informa um `name` determinístico (ex: `"order-9021-capture"`), o método [`SqliteTaskRepository.createWithTombstone`](../src/main/kotlin/com/vortexmq/infrastructure/persistence/SqliteTaskRepository.kt#L38-L120) verifica, dentro da mesma transação `SERIALIZABLE`, a tabela `task_tombstones`.
-- Se existir uma *tombstone* para `(queue_name, task_name)` com `expires_at_ms > now`, a API rejeita imediatamente a criação com **`HTTP 409 Conflict` (`TASK_ALREADY_EXISTS_TOMBSTONE`)**.
-- Mesmo que a task seja concluída (`SUCCEEDED`) ou cancelada (`CANCELED` / `Purge`), a *tombstone* permanece ativa no banco até expirar o `tombstoneTtlMs` da fila (padrão: 1 hora).
+---
 
-### 2.2. Tolerância a Falhas no Disparo: *Lease (Visibility Timeout)* + *Lease Reaper*
+## 2. Architectural Decision
 
-Se o VortexMQ simplesmente buscasse tasks `SCHEDULED` e mantivesse o estado apenas na memória RAM enquanto faz a chamada HTTP, uma queda do servidor perderia a informação de que a task estava sendo executada.
-Por outro lado, se ele mudasse o estado no banco para `DISPATCHING` e o servidor sofresse um `kill -9` no meio da requisição HTTP, a task ficaria presa com `state = 'DISPATCHING'` no SQLite para sempre (*zombie task*).
+Following **GCP Cloud Tasks**, we adopt **At-Least-Once Delivery** reinforced by three complementary mechanisms:
 
-**Solução ([`claimNextDueTask`](../src/main/kotlin/com/vortexmq/infrastructure/persistence/SqliteTaskRepository.kt#L152-L202) & [`recoverExpiredLeases`](../src/main/kotlin/com/vortexmq/engine/TaskSchedulerEngine.kt#L384-L466)):**
-1. Ao adquirir uma task (`SCHEDULED` → `DISPATCHING`), o Dispatcher grava no banco um **prazo de concessão (`lease_expires_at_ms`)**:
+### 2.1. Ingestion Deduplication via the *Tombstone* Pattern
+
+When a producer experiences a network glitch while calling `POST /api/v1/queues/{queue}/tasks`, it will often retry the task-creation request.
+If the first request already created the task — and worse, if that task already ran in `20ms` and completed or was canceled — how do we prevent the retry from creating a duplicate task?
+
+**Solution ([`TaskTombstonesTable`](../src/main/kotlin/com/vortexmq/infrastructure/persistence/Tables.kt#L94-L105)):**
+- When the producer supplies a deterministic `name` (e.g., `"order-9021-capture"`), [`SqliteTaskRepository.createWithTombstone`](../src/main/kotlin/com/vortexmq/infrastructure/persistence/SqliteTaskRepository.kt#L38-L120) checks `task_tombstones` inside the same `SERIALIZABLE` transaction.
+- If a *tombstone* exists for `(queue_name, task_name)` with `expires_at_ms > now`, the API immediately rejects creation with **`HTTP 409 Conflict` (`TASK_ALREADY_EXISTS_TOMBSTONE`)**.
+- Even after the task completes (`SUCCEEDED`) or is canceled (`CANCELED` / `Purge`), its tombstone remains active until the queue's `tombstoneTtlMs` expires (default: 1 hour).
+
+### 2.2. Dispatch Fault Tolerance: *Lease (Visibility Timeout)* + *Lease Reaper*
+
+If VortexMQ simply fetched `SCHEDULED` tasks and tracked execution state only in RAM during the HTTP call, a server crash would lose track of in-flight work.
+Conversely, if it transitioned the database row to `DISPATCHING` and the process suffered a `kill -9` mid-request, the task would remain stuck in `state = 'DISPATCHING'` in SQLite forever (*zombie task*).
+
+**Solution ([`claimNextDueTask`](../src/main/kotlin/com/vortexmq/infrastructure/persistence/SqliteTaskRepository.kt#L152-L202) & [`recoverExpiredLeases`](../src/main/kotlin/com/vortexmq/engine/TaskSchedulerEngine.kt#L384-L466)):**
+1. When claiming a task (`SCHEDULED` → `DISPATCHING`), the Dispatcher persists a **lease deadline (`lease_expires_at_ms`)**:
    $$\text{leaseExpiresAt} = \text{now} + \text{dispatchDeadlineMs} + 5000\text{ms}$$
-2. A cada ciclo do motor, o **Lease Reaper** busca tasks onde:
+2. On every engine cycle, the **Lease Reaper** queries tasks matching:
    ```sql
    SELECT * FROM tasks WHERE state = 'DISPATCHING' AND lease_expires_at_ms <= :nowMs
    ```
-3. Qualquer task encontrada nessa condição teve sua execução interrompida por falha catastrófica. O Reaper grava um [`TaskAttempt`](../src/main/kotlin/com/vortexmq/domain/model/TaskModels.kt#L81-L97) com `outcome = LEASE_EXPIRED` e submete a task ao [`RetryPolicyEvaluator`](../src/main/kotlin/com/vortexmq/domain/policy/RetryPolicyEvaluator.kt), reagendando-a com *Exponential Backoff* ou movendo-a para a *DLQ*.
+3. Any task matched here had its execution interrupted by a catastrophic failure. The Reaper records a [`TaskAttempt`](../src/main/kotlin/com/vortexmq/domain/model/TaskModels.kt#L81-L97) with `outcome = LEASE_EXPIRED` and passes the task to [`RetryPolicyEvaluator`](../src/main/kotlin/com/vortexmq/domain/policy/RetryPolicyEvaluator.kt), rescheduling it with *Exponential Backoff* or moving it to the *DLQ*.
 
-### 2.3. Headers de Idempotência no Disparo Push
+### 2.3. Idempotency Headers on Outbound Push
 
-Para permitir que o worker de destino implemente idempotência no lado receptor, toda tentativa de disparo HTTP injeta:
-- `X-VortexMQ-TaskId`: Chave global única (`{queueName}:{taskName}`).
-- `X-VortexMQ-TaskName`: Identificador de negócio da task.
-- `X-VortexMQ-TaskRetryCount`: `0` na primeira entrega, `1` na primeira retentativa, etc.
-- `X-VortexMQ-TaskExecutionCount`: Total acumulado de execuções (incluindo *replays* vindos da DLQ).
+To enable target workers to implement receiver-side idempotency, every HTTP dispatch injects:
+- `X-VortexMQ-TaskId`: Globally unique key (`{queueName}:{taskName}`).
+- `X-VortexMQ-TaskName`: Business identifier of the task.
+- `X-VortexMQ-TaskRetryCount`: `0` on the first delivery, `1` on the first retry, and so on.
+- `X-VortexMQ-TaskExecutionCount`: Cumulative execution count (including DLQ *replays*).
 
 ---
 
-## 3. Consequências
+## 3. Consequences
 
-- **Positivas:**
-  - Zero tasks órfãs mesmo diante de quedas abruptas da JVM/container.
-  - Produtores podem fazer retry seguro na criação de tasks usando nomes determinísticos sem risco de duplicar efeitos colaterais.
+- **Positive:**
+  - Zero orphaned tasks even after abrupt JVM or container crashes.
+  - Producers can safely retry task creation using deterministic names without risking duplicate side effects.
 - **Trade-offs:**
-  - Exige armazenamento adicional temporário na tabela `task_tombstones` (limpa periodicamente por `cleanupExpiredTombstones`).
+  - Requires temporary storage in `task_tombstones` (periodically pruned by `cleanupExpiredTombstones`).

@@ -1,23 +1,23 @@
-# ADR-004: Motor Reativo Híbrido (Event-Driven + Next-Wakeup Timer) e Persistência SQLite WAL
+# ADR-004: Hybrid Reactive Scheduler (Event-Driven + Next-Wakeup Timer) & SQLite WAL Persistence
 
-- **Status:** Aceito e Implementado
-- **Contexto:** Design do loop de agendamento concorrente em Kotlin Coroutines e armazenamento local transacional.
-
----
-
-## 1. Contexto e Problema
-
-Um agendador de tarefas persistidas em banco de dados enfrenta um dilema clássico:
-- **Se fizer polling rápido (ex: `SELECT` a cada `10ms`):** Consome CPU e I/O constantemente mesmo quando o sistema está 100% ocioso.
-- **Se fizer polling lento (ex: `SELECT` a cada `2000ms`):** Uma task criada para execução imediata (`scheduleTime = now`) sofrerá uma latência artificial de até 2 segundos antes de ser disparada.
+- **Status:** Accepted and Implemented
+- **Context:** Designing the concurrent scheduling loop in Kotlin Coroutines and local transactional storage.
 
 ---
 
-## 2. Decisão Arquitetural
+## 1. Context and Problem
 
-### 2.1. Despertar Reativo Híbrido (`Channel.CONFLATED` + Cálculo Exato do Próximo Evento)
+A database-backed task scheduler faces a classic dilemma:
+- **Fast polling (e.g., `SELECT` every `10ms`):** Continuously burns CPU and disk I/O even when the system is 100% idle.
+- **Slow polling (e.g., `SELECT` every `2000ms`):** A task scheduled for immediate execution (`scheduleTime = now`) suffers up to 2 seconds of artificial dispatch latency.
 
-No [`TaskSchedulerEngine`](../src/main/kotlin/com/vortexmq/engine/TaskSchedulerEngine.kt), eliminamos o polling cego combinando **notificação orientada a eventos** com **hibernação calculada**:
+---
+
+## 2. Architectural Decision
+
+### 2.1. Hybrid Reactive Wake-Up (`Channel.CONFLATED` + Exact Next-Event Calculation)
+
+In [`TaskSchedulerEngine`](../src/main/kotlin/com/vortexmq/engine/TaskSchedulerEngine.kt), we eliminated blind polling by combining **event-driven notification** with **calculated sleep**:
 
 ```kotlin
 val sleepMs = runSingleCycle()
@@ -26,29 +26,29 @@ withTimeoutOrNull(sleepMs) {
 }
 ```
 
-Ao final de cada ciclo (`runSingleCycle()`), o motor calcula o menor instante futuro (`earliestWakeUpAtMs`) entre três fontes:
-1. **`nextTaskScheduleMs`**: O menor `schedule_time_ms` futuro dentre todas as tasks `SCHEDULED` em filas `RUNNING` (consultado via índice B-Tree no SQLite).
-2. **`now + waitForTokenMs`**: Se há tasks prontas para agora, mas o [`TokenBucket`](../src/main/kotlin/com/vortexmq/engine/TokenBucket.kt) está vazio, o próprio Token Bucket informa em quantos milissegundos exatos $1{,}0$ token será completado.
-3. **`now + cbPermission.waitMs`**: Se o [`QueueCircuitBreaker`](../src/main/kotlin/com/vortexmq/engine/QueueCircuitBreaker.kt) está `OPEN`, informa em quantos milissegundos exatos o cooldown terminará para testar a sonda `HALF_OPEN`.
+At the end of every cycle (`runSingleCycle()`), the engine computes the earliest future instant (`earliestWakeUpAtMs`) across three sources:
+1. **`nextTaskScheduleMs`**: The earliest future `schedule_time_ms` among all `SCHEDULED` tasks in `RUNNING` queues (queried via a SQLite B-Tree index).
+2. **`now + waitForTokenMs`**: If due tasks are ready right now but [`TokenBucket`](../src/main/kotlin/com/vortexmq/engine/TokenBucket.kt) is empty, the bucket computes the exact millisecond delay until $1.0$ token is available.
+3. **`now + cbPermission.waitMs`**: If [`QueueCircuitBreaker`](../src/main/kotlin/com/vortexmq/engine/QueueCircuitBreaker.kt) is `OPEN`, it reports the exact millisecond delay until the cooldown expires for a `HALF_OPEN` probe.
 
-Enquanto a coroutine do coordenador dorme por `sleepMs`:
-- Se nenhuma requisição chegar, ela acorda **no milissegundo exato** em que a próxima task vence ou o próximo token fica pronto.
-- Se qualquer mutação ocorrer na API (nova task criada, `:run`, `:replay`, `:resume` de fila, ou término de uma task em voo que libera vaga no `inFlightCount`), o método `notifyWakeUp()` emite um sinal no `Channel<Unit>(Channel.CONFLATED)`, interrompendo o `withTimeoutOrNull` **instantaneamente (latência < 1ms)**!
+While the coordinator coroutine sleeps for `sleepMs`:
+- If no external requests arrive, it wakes up **at the exact millisecond** the next task becomes due or the next token refills.
+- If any API mutation occurs (new task ingested, `:run`, `:replay`, queue `:resume`, or an in-flight task finishes and frees a slot in `inFlightCount`), `notifyWakeUp()` sends a signal to `Channel<Unit>(Channel.CONFLATED)`, interrupting `withTimeoutOrNull` **immediately (< 1ms latency)**.
 
-### 2.2. SQLite em Modo WAL (Write-Ahead Logging) + Lock Transacional
+### 2.2. SQLite in WAL Mode (Write-Ahead Logging) + Transactional Locking
 
-Para manter o projeto autocontido (single-node sem exigir containers externos), escolhemos **SQLite** com **JetBrains Exposed** e **HikariCP** ([`DatabaseFactory.kt`](../src/main/kotlin/com/vortexmq/infrastructure/persistence/DatabaseFactory.kt)):
-- Ativamos `PRAGMA journal_mode = WAL;` e `PRAGMA synchronous = NORMAL;`, onde leituras não bloqueiam escritas.
-- Criamos índices compostos específicos para o padrão de acesso do Scheduler:
-  - `idx_tasks_queue_state_schedule (queue_name, state, schedule_time_ms)`: Torna o `claimNextDueTask` e o `MIN(schedule_time_ms)` operações $O(\log N)$ instantâneas.
-  - `idx_tasks_state_lease (state, lease_expires_at_ms)`: Permite ao *Lease Reaper* verificar leases expirados sem table scan.
+To keep v0.1 self-contained (single-node with zero external database containers), we chose **SQLite** with **JetBrains Exposed**, **HikariCP**, and **Flyway** ([`DatabaseFactory.kt`](../src/main/kotlin/com/vortexmq/infrastructure/persistence/DatabaseFactory.kt)):
+- Enabled `PRAGMA journal_mode = WAL;` and `PRAGMA synchronous = NORMAL;` so concurrent reads never block writes.
+- Added composite indexes tailored to the Scheduler's access patterns:
+  - `idx_tasks_queue_state_schedule (queue_name, state, schedule_time_ms)`: Makes `claimNextDueTask` and `MIN(schedule_time_ms)` instant $O(\log N)$ operations.
+  - `idx_tasks_state_lease (state, lease_expires_at_ms)`: Allows the *Lease Reaper* to detect expired leases without a full table scan.
 
 ---
 
-## 3. Consequências
+## 3. Consequences
 
-- **Positivas:**
-  - Disparos imediatos ocorrem em menos de `1ms` após o `POST /tasks`.
-  - Consumo de CPU quando não há tasks prontas é virtualmente zero.
-- **Como evoluir para Cluster Multi-Nó no futuro:**
-  - Para rodar múltiplas instâncias do VortexMQ compartilhando o mesmo banco, basta implementar a interface [`TaskRepository`](../src/main/kotlin/com/vortexmq/port/TaskRepository.kt) usando PostgreSQL com `SELECT ... FROM tasks WHERE ... FOR UPDATE SKIP LOCKED LIMIT 1` dentro de `claimNextDueTask`.
+- **Positive:**
+  - Immediate tasks dispatch in under `1ms` after `POST /tasks`.
+  - Idle CPU consumption when no tasks are due is virtually zero.
+- **Path to Multi-Node Clustering (v0.2+):**
+  - Running multiple VortexMQ instances against a shared database only requires implementing [`TaskRepository`](../src/main/kotlin/com/vortexmq/port/TaskRepository.kt) on PostgreSQL using `SELECT ... FROM tasks WHERE ... FOR UPDATE SKIP LOCKED LIMIT 1` inside `claimNextDueTask`.

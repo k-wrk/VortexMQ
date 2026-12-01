@@ -1,52 +1,62 @@
-# Operação, Configuração & Suíte de Testes
+# Operations, Monitoring & Test Suite
+
+For full production configuration, environment variables, security hardening, Kubernetes manifests, and SQLite WAL backup strategies, see the [**Production Deployment Guide**](production-guide.md).
 
 ---
 
-## 1. Variáveis de Ambiente
+## 1. Quick Runtime Configuration
 
-| Variável | Padrão | Descrição |
-|---|---|---|
-| `PORT` | `8080` | Porta HTTP onde o servidor Ktor Netty e o Dashboard escutam |
-| `VORTEXMQ_DB_URL` | `jdbc:sqlite:./vortexmq.db` | URL JDBC do SQLite (suporta caminho em disco ou `jdbc:sqlite::memory:`) |
-
-Exemplo rodando em outra porta com banco separado:
+VortexMQ loads all runtime configuration from environment variables with fail-fast validation at startup (`VortexConfig.fromEnvironment()`):
 
 ```bash
-PORT=9090 VORTEXMQ_DB_URL=jdbc:sqlite:./data/prod-vortex.db ./gradlew run
+# Local development / Chaos Studio (no auth required)
+VORTEXMQ_MODE=dev PORT=8080 ./gradlew run
+
+# Production mode (requires VORTEXMQ_API_KEYS)
+VORTEXMQ_MODE=production \
+VORTEXMQ_API_KEYS="your-strong-random-key" \
+PORT=9090 \
+VORTEXMQ_DB_URL="jdbc:sqlite:./data/prod-vortex.db" \
+./gradlew run
 ```
 
----
-
-## 2. Graceful Shutdown & Drenagem de Voo (*In-Flight Draining*)
-
-Ao receber `SIGTERM` / `SIGINT`, o Ktor aciona o hook `ApplicationStopped`, que executa [`TaskSchedulerEngine.stop(drainTimeoutMs = 10_000L)`](https://github.com/k-wrk/vortexmq/blob/main/src/main/kotlin/com/vortexmq/engine/TaskSchedulerEngine.kt):
-
-1. Trava a aquisição de novas tasks (`acceptingClaims = false`).
-2. Encerra o loop coordenador do Scheduler.
-3. Aguarda até `10s` para que todas as coroutines de disparo HTTP em voo (`activeWorkerJobs`) concluam e persistam seu desfecho final no SQLite.
-4. Fecha de forma ordenada o `HttpClient` e o pool `HikariDataSource`.
+See the [Environment Variable Reference](production-guide.md#1-environment-variable-reference) for all 17 supported variables.
 
 ---
 
-## 3. Monitoramento com Prometheus
+## 2. Graceful Shutdown & In-Flight Draining
 
-Adicione o job abaixo ao seu `prometheus.yml` para coletar métricas de todas as filas:
+On `SIGTERM` / `SIGINT`, Ktor triggers the `ApplicationStopped` hook, which executes [`TaskSchedulerEngine.stop(drainTimeoutMs)`](https://github.com/k-wrk/VortexMQ/blob/main/src/main/kotlin/com/vortexmq/engine/TaskSchedulerEngine.kt) (default `15000` ms, configurable via `VORTEXMQ_DRAIN_TIMEOUT_MS`):
+
+1. Stops claiming new tasks (`acceptingClaims = false`), causing `/api/v1/health/ready` to immediately return `503 Service Unavailable`.
+2. Halts the Scheduler coordinator loop.
+3. Waits up to `drainTimeoutMs` for all active in-flight HTTP dispatch coroutines (`activeWorkerJobs`) to receive responses and persist their final state in SQLite.
+4. Cleanly closes the Ktor `HttpClient` and the `HikariDataSource` connection pool.
+
+---
+
+## 3. Prometheus Monitoring
+
+Add the following scrape job to your `prometheus.yml` to collect global and per-queue metrics:
 
 ```yaml
 scrape_configs:
   - job_name: "vortexmq"
     scrape_interval: 10s
     metrics_path: "/metrics"
+    authorization:
+      type: Bearer
+      credentials: "YOUR_VORTEXMQ_API_KEY" # Omit if VORTEXMQ_METRICS_PUBLIC=true
     static_configs:
-      - targets: ["localhost:8080"]
+      - targets: ["vortexmq:8080"]
 ```
 
-Principais métricas expostas:
+Key exported metrics:
 - `vortexmq_tasks_ingested_total` (counter)
 - `vortexmq_tasks_tombstone_rejected_total` (counter)
 - `vortexmq_circuit_breaker_trips_total` (counter)
 - `vortexmq_dispatches_total{outcome="SUCCESS|RETRY_SCHEDULED|MOVED_TO_DLQ|LEASE_EXPIRED"}` (counter)
-- `vortexmq_dispatch_duration_ms_sum` e `vortexmq_dispatch_duration_ms_count`
+- `vortexmq_dispatch_duration_ms_sum` and `vortexmq_dispatch_duration_ms_count`
 - `vortexmq_queue_tasks{queue, state}` (gauge)
 - `vortexmq_queue_inflight{queue}` (gauge)
 - `vortexmq_queue_available_tokens{queue}` (gauge)
@@ -54,21 +64,21 @@ Principais métricas expostas:
 
 ---
 
-## 4. Suíte de Testes Automatizados (JUnit 5)
+## 4. Automated Test Suite (JUnit 5)
 
-Execute todos os testes unitários e de integração com:
+Run all unit and integration tests with:
 
 ```bash
 ./gradlew test
 ```
 
-### Cobertura dos Módulos de Teste
+### Test Module Coverage
 
-| Arquivo de Teste | Escopo Validado |
+| Test File | Validated Scope |
 |---|---|
-| `BackoffAndRetryPolicyTest.kt` | Fórmula exata de Exponential Backoff de 2 fases (`maxDoublings`) + regra estrita do Cloud Tasks |
-| `TokenBucketTest.kt` | Consumo de burst inicial e cálculo matemático exato de `waitMs` por *Lazy Evaluation* |
-| `CircuitBreakerHmacAndTracingTest.kt` | Transições `CLOSED → OPEN → HALF_OPEN` com sonda única, assinatura/adulteração/anti-replay `HMAC-SHA256` e propagação W3C `traceparent` |
-| `AdvancedBackendRefinementsTest.kt` | Backpressure cooperativo `Retry-After`, *Fail-Fast* `nonRetryableStatusCodes`, ordenação por `priority DESC` sob contenção e *Graceful Shutdown In-Flight Drain* |
-| `TaskSchedulerAndPersistenceTest.kt` | Deduplicação por *Tombstone* + expiração de TTL, auto-recuperação com backoff e ciclo completo de `DEAD_LETTER` + Webhook + `:replay` |
-| `VortexMqApiIntegrationTest.kt` | Testes end-to-end dos endpoints Ktor (`testApplication`), `HTTP 409 Conflict` e ações `:pause` |
+| `BackoffAndRetryPolicyTest.kt` | Exact 2-phase Exponential/Linear Backoff formula (`maxDoublings`) and strict Cloud Tasks retry policy |
+| `TokenBucketTest.kt` | Initial burst consumption and exact `waitMs` calculation via *Lazy Evaluation* |
+| `CircuitBreakerHmacAndTracingTest.kt` | `CLOSED → OPEN → HALF_OPEN` transitions with single probe, `HMAC-SHA256` signing/tampering/anti-replay, and W3C `traceparent` propagation |
+| `AdvancedBackendRefinementsTest.kt` | Cooperative `Retry-After` backpressure, fail-fast `nonRetryableStatusCodes`, `priority DESC` ordering under contention, and Graceful Shutdown In-Flight Drain |
+| `TaskSchedulerAndPersistenceTest.kt` | Tombstone deduplication + TTL expiration, auto-recovery with backoff, and full `DEAD_LETTER` + Webhook + `:replay` lifecycle |
+| `VortexMqApiIntegrationTest.kt` | End-to-end Ktor endpoint tests (`testApplication`), `HTTP 409 Conflict`, and `:pause` controls |

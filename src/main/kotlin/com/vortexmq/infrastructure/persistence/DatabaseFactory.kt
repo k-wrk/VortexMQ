@@ -1,18 +1,20 @@
+// SPDX-License-Identifier: Apache-2.0
 package com.vortexmq.infrastructure.persistence
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import org.flywaydb.core.Flyway
 import org.jetbrains.exposed.sql.Database
-import org.jetbrains.exposed.sql.SchemaUtils
 import org.jetbrains.exposed.sql.transactions.TransactionManager
-import org.jetbrains.exposed.sql.transactions.transaction
+import org.slf4j.LoggerFactory
 import java.sql.Connection
 
 /**
- * Inicializa o pool de conexões SQLite via HikariCP e configura o modo WAL (Write-Ahead Logging)
- * para permitir leituras concorrentes enquanto o Dispatcher grava atualizações de estado.
+ * Initializes the SQLite connection pool via HikariCP in WAL mode and executes
+ * versioned Flyway schema migrations.
  */
 object DatabaseFactory {
+    private val logger = LoggerFactory.getLogger(DatabaseFactory::class.java)
 
     fun init(jdbcUrl: String = "jdbc:sqlite:./vortexmq.db"): Pair<Database, HikariDataSource> {
         val isMemoryDb = jdbcUrl.contains(":memory:") || jdbcUrl.contains("mode=memory")
@@ -20,7 +22,7 @@ object DatabaseFactory {
         val config = HikariConfig().apply {
             this.jdbcUrl = jdbcUrl
             this.driverClassName = "org.sqlite.JDBC"
-            // Em SQLite, serializar escritas ou manter pool enxuto com WAL evita SQLITE_BUSY
+            // Keep pool compact for SQLite WAL to prevent SQLITE_BUSY contention
             this.maximumPoolSize = if (isMemoryDb) 1 else 4
             this.connectionInitSql = """
                 PRAGMA foreign_keys = ON;
@@ -34,18 +36,31 @@ object DatabaseFactory {
         }
 
         val dataSource = HikariDataSource(config)
+
+        val flywayResult = Flyway.configure()
+            .dataSource(dataSource)
+            .locations("classpath:db/migration")
+            .baselineOnMigrate(true)
+            .load()
+            .migrate()
+
+        logger.info(
+            "SQLite database initialized via Flyway (migrationsExecuted={}, schemaVersion={})",
+            flywayResult.migrationsExecuted,
+            flywayResult.targetSchemaVersion ?: "baseline"
+        )
+
         val database = Database.connect(dataSource)
         TransactionManager.manager.defaultIsolationLevel = Connection.TRANSACTION_SERIALIZABLE
 
-        transaction(database) {
-            SchemaUtils.createMissingTablesAndColumns(
-                QueuesTable,
-                TasksTable,
-                TaskAttemptsTable,
-                TaskTombstonesTable
-            )
-        }
-
         return database to dataSource
     }
+
+    fun isHealthy(dataSource: HikariDataSource): Boolean = runCatching {
+        dataSource.connection.use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.executeQuery("SELECT 1").use { rs -> rs.next() }
+            }
+        }
+    }.getOrDefault(false)
 }

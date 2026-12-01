@@ -129,12 +129,18 @@ interface TaskRepository {
     fun getQueueStats(queueName: String): QueueStats
 
     /**
-     * Remove tombstones expiradas (`expiresAtMs <= nowMs`).
+     * Removes expired tombstones (`expiresAtMs <= nowMs`).
      */
     fun cleanupExpiredTombstones(nowMs: Long): Int
 
     /**
-     * Lista tombstones ativas de uma fila (para inspeção didática de deduplicação no Dashboard).
+     * Prunes terminal tasks (`SUCCEEDED`, `CANCELED`, and optionally `DEAD_LETTER`)
+     * older than the configured retention cutoffs, cascading to `task_attempts`.
+     */
+    fun pruneCompletedTasks(completedBeforeMs: Long?, dlqBeforeMs: Long?): Int = 0
+
+    /**
+     * Lists active tombstones for a queue.
      */
     fun findActiveTombstones(queueName: String, nowMs: Long): List<TombstoneInfo>
 }

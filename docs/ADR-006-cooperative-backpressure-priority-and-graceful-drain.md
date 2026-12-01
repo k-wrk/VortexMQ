@@ -1,43 +1,43 @@
-# ADR-006: Backpressure Cooperativo (`Retry-After`), Escalonamento por Prioridade e Graceful In-Flight Draining
+# ADR-006: Cooperative Backpressure (`Retry-After`), Priority Scheduling & Graceful In-Flight Draining
 
-- **Status:** Aceito e Implementado
-- **Contexto:** Refinamentos de produção para cooperação com APIs downstream, priorização sob contenção e desligamento sem perda de estado.
-
----
-
-## 1. Contexto e Problemas
-
-1. **Backpressure Cooperativo (`HTTP 429` / `503` com `Retry-After`):**
-   Quando um worker ou gateway externo responde `429 Too Many Requests` acompanhado do header oficial `Retry-After: 10`, ele está informando explicitamente quando sua janela de rate-limit será liberada. Se o nosso `minBackoffMs` for `1000ms` (1s), ignorar o `Retry-After` faria o VortexMQ desperdiçar tentativas batendo na parede nos segundos 1, 3 e 7 antes mesmo de a janela de 10s abrir.
-2. **Erros Não-Retentáveis (*Fail-Fast* via `nonRetryableStatusCodes`):**
-   Embora o padrão estrito do GCP Cloud Tasks tente novamente qualquer código fora de `2xx`, em cenários onde um erro `400 Bad Request` ou `422 Unprocessable Entity` representa erro definitivo de validação de schema, tentar mais 10 vezes apenas polui logs e atrasa a notificação na DLQ.
-3. **Inversão de Prioridade sob Contenção (Head-of-Line Blocking):**
-   Se uma fila com limite de `5 req/s` recebe um lote de 500 tarefas pesadas de relatório (`priority = LOW`), e 2 segundos depois chega uma tarefa crítica de envio de código 2FA/OTP (`priority = CRITICAL`) na mesma fila, uma fila estritamente FIFO faria o código 2FA esperar 100 segundos atrás dos relatórios.
-4. **Interrupção Abrupta no Desligamento (*In-Flight Aborts*):**
-   Durante um deploy ou restart gracioso (`SIGTERM`), se o servidor encerrar imediatamente a JVM enquanto 5 chamadas HTTP estão em andamento (`DISPATCHING`), essas 5 chamadas serão abortadas no meio e precisarão esperar o *Lease Reaper* expirar o `dispatchDeadlineMs` no próximo boot.
+- **Status:** Accepted and Implemented
+- **Context:** Production refinements for downstream API cooperation, prioritization under contention, and zero-loss shutdowns.
 
 ---
 
-## 2. Decisões Arquiteturais
+## 1. Context and Problems
 
-### 2.1. Honrar `Retry-After` + `nonRetryableStatusCodes` Opcional
-No [`KtorHttpTaskExecutor`](../src/main/kotlin/com/vortexmq/engine/HttpTaskExecutor.kt) e [`RetryPolicyEvaluator`](../src/main/kotlin/com/vortexmq/domain/policy/RetryPolicyEvaluator.kt):
-- Extraímos o header HTTP `Retry-After` da resposta do worker e convertemos para milissegundos (`retryAfterMs`).
-- Se `retryConfig.respectRetryAfterHeader == true`, o atraso efetivo até a próxima tentativa passa a ser:
+1. **Cooperative Backpressure (`HTTP 429` / `503` with `Retry-After`):**
+   When a downstream worker or external API gateway responds `429 Too Many Requests` with a standard `Retry-After: 10` header, it is explicitly announcing when its rate-limit window reopens. If our `minBackoffMs` is `1000ms` (1s), ignoring `Retry-After` causes VortexMQ to waste attempts hitting a wall at seconds 1, 3, and 7 before the 10-second window even clears.
+2. **Non-Retryable Errors (*Fail-Fast* via `nonRetryableStatusCodes`):**
+   Although strict GCP Cloud Tasks retries every non-`2xx` status code, when a `400 Bad Request` or `422 Unprocessable Entity` indicates a permanent schema validation error, retrying 10 more times only clutters logs and delays DLQ alerting.
+3. **Priority Inversion Under Contention (Head-of-Line Blocking):**
+   If a queue rate-limited to `5 req/s` receives a batch of 500 heavy reporting jobs (`priority = LOW`), and 2 seconds later a critical 2FA/OTP task (`priority = CRITICAL`) arrives in the same queue, a strict FIFO queue would force the OTP to wait 100 seconds behind the reports.
+4. **Abrupt Shutdown Interruptions (*In-Flight Aborts*):**
+   During a rolling deploy or graceful restart (`SIGTERM`), terminating the JVM immediately while 5 HTTP calls are in flight (`DISPATCHING`) aborts those 5 calls mid-request and forces them to wait until the *Lease Reaper* expires `dispatchDeadlineMs` on the next boot.
+
+---
+
+## 2. Architectural Decisions
+
+### 2.1. Honoring `Retry-After` + Optional `nonRetryableStatusCodes`
+In [`KtorHttpTaskExecutor`](../src/main/kotlin/com/vortexmq/engine/HttpTaskExecutor.kt) and [`RetryPolicyEvaluator`](../src/main/kotlin/com/vortexmq/domain/policy/RetryPolicyEvaluator.kt):
+- We parse the HTTP `Retry-After` response header into milliseconds (`retryAfterMs`).
+- When `retryConfig.respectRetryAfterHeader == true`, the effective delay until the next attempt becomes:
   $$\text{effectiveDelayMs} = \min\left(\text{maxBackoffMs},\; \max(\text{calculatedBackoffMs}, \text{retryAfterMs})\right)$$
-- Se `statusCode in retryConfig.nonRetryableStatusCodes`, o avaliador retorna imediatamente `MoveToDeadLetter("Fail-Fast: ...")` já na primeira falha.
+- If `statusCode in retryConfig.nonRetryableStatusCodes`, the evaluator immediately returns `MoveToDeadLetter("Fail-Fast: ...")` on the very first failure.
 
-### 2.2. Escalonamento por Prioridade entre Tasks Vencidas (`priority DESC, schedule_time_ms ASC`)
-No [`SqliteTaskRepository.claimNextDueTask`](../src/main/kotlin/com/vortexmq/infrastructure/persistence/SqliteTaskRepository.kt):
-- A cláusula `WHERE` continua exigindo `state = 'SCHEDULED' AND schedule_time_ms <= :nowMs` (uma task agendada para o futuro **nunca** executa antes da hora só por ter prioridade alta).
-- Porém, dentre todas as tasks que **já venceram** (`schedule_time_ms <= nowMs`) e estão aguardando tokens do `TokenBucket` ou vagas do semáforo `inFlightCount`, a cláusula `ORDER BY` seleciona:
+### 2.2. Priority Scheduling Among Due Tasks (`priority DESC, schedule_time_ms ASC`)
+In [`SqliteTaskRepository.claimNextDueTask`](../src/main/kotlin/com/vortexmq/infrastructure/persistence/SqliteTaskRepository.kt):
+- The `WHERE` clause still enforces `state = 'SCHEDULED' AND schedule_time_ms <= :nowMs` (a future-scheduled task **never** executes early simply because it has high priority).
+- However, among all tasks that are **already due** (`schedule_time_ms <= nowMs`) and waiting for `TokenBucket` tokens or `inFlightCount` slots, the `ORDER BY` clause selects:
   ```sql
   ORDER BY priority DESC, schedule_time_ms ASC, created_at_ms ASC LIMIT 1
   ```
-- Isso permite que tasks `CRITICAL (20)` e `HIGH (10)` furem o backlog de tasks `NORMAL (0)` e `LOW (-10)` sob contenção de taxa.
+- This lets `CRITICAL (20)` and `HIGH (10)` tasks jump ahead of `NORMAL (0)` and `LOW (-10)` backlogs under rate contention.
 
-### 2.3. Graceful Shutdown com Drenagem de Voo (*In-Flight Draining*)
-No [`TaskSchedulerEngine.stop(drainTimeoutMs)`](../src/main/kotlin/com/vortexmq/engine/TaskSchedulerEngine.kt):
-1. A flag volátil `acceptingClaims` passa para `false`, impedindo novos `claimNextDueTask`.
-2. O conjunto concorrente `activeWorkerJobs` mantém referência a todas as coroutines que estão executando chamadas HTTP no momento.
-3. O método `stop()` executa `withTimeoutOrNull(drainTimeoutMs) { activeWorkerJobs.toList().joinAll() }`, aguardando que os workers em voo recebam a resposta HTTP e gravem `SUCCEEDED`, `SCHEDULED` ou `DEAD_LETTER` no SQLite antes de fechar o `HikariDataSource`.
+### 2.3. Graceful Shutdown with In-Flight Draining
+In [`TaskSchedulerEngine.stop(drainTimeoutMs)`](../src/main/kotlin/com/vortexmq/engine/TaskSchedulerEngine.kt):
+1. The volatile `acceptingClaims` flag flips to `false`, preventing new `claimNextDueTask` calls (and causing `/api/v1/health/ready` to return `503`).
+2. The concurrent `activeWorkerJobs` set tracks every coroutine currently executing an outbound HTTP request.
+3. `stop()` runs `withTimeoutOrNull(drainTimeoutMs) { activeWorkerJobs.toList().joinAll() }`, waiting for in-flight workers to receive their HTTP responses and persist `SUCCEEDED`, `SCHEDULED`, or `DEAD_LETTER` to SQLite before closing `HikariDataSource`.

@@ -19,6 +19,7 @@ import org.jetbrains.exposed.sql.JoinType
 import org.jetbrains.exposed.sql.ResultRow
 import org.jetbrains.exposed.sql.SortOrder
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.inList
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.lessEq
 import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.count
@@ -474,6 +475,26 @@ class SqliteTaskRepository(
         synchronized(SqliteWriteLock) {
             transaction(database) {
                 TaskTombstonesTable.deleteWhere { TaskTombstonesTable.expiresAtMs lessEq nowMs }
+            }
+        }
+
+    override fun pruneCompletedTasks(completedBeforeMs: Long?, dlqBeforeMs: Long?): Int =
+        synchronized(SqliteWriteLock) {
+            transaction(database) {
+                var removed = 0
+                if (completedBeforeMs != null) {
+                    removed += TasksTable.deleteWhere {
+                        (TasksTable.state inList listOf(TaskState.SUCCEEDED.name, TaskState.CANCELED.name)) and
+                            (TasksTable.completedAtMs lessEq completedBeforeMs)
+                    }
+                }
+                if (dlqBeforeMs != null) {
+                    removed += TasksTable.deleteWhere {
+                        (TasksTable.state eq TaskState.DEAD_LETTER.name) and
+                            (TasksTable.completedAtMs lessEq dlqBeforeMs)
+                    }
+                }
+                removed
             }
         }
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package com.vortexmq.api.routes
 
 import com.vortexmq.api.dto.BulkOperationResponse
@@ -6,6 +7,7 @@ import com.vortexmq.api.dto.QueueResponse
 import com.vortexmq.api.dto.QueueTombstonesResponse
 import com.vortexmq.api.dto.UpdateQueueRequest
 import com.vortexmq.domain.model.DomainValidationException
+import com.vortexmq.domain.model.PushAuthConfig
 import com.vortexmq.domain.model.Queue
 import com.vortexmq.domain.model.QueueNotFoundException
 import com.vortexmq.domain.model.QueueState
@@ -13,8 +15,8 @@ import com.vortexmq.domain.policy.BackoffCalculator
 import com.vortexmq.engine.TaskSchedulerEngine
 import com.vortexmq.port.QueueRepository
 import com.vortexmq.port.TaskRepository
+import com.vortexmq.security.TargetUrlValidator
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.application.call
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -25,19 +27,28 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 
 private val QUEUE_NAME_REGEX = Regex("^[a-zA-Z0-9_-]{1,128}$")
+private const val MASKED_SECRET = "***"
 
 fun Route.queueRoutes(
     queueRepository: QueueRepository,
     taskRepository: TaskRepository,
-    schedulerEngine: TaskSchedulerEngine
+    schedulerEngine: TaskSchedulerEngine,
+    urlValidator: TargetUrlValidator = TargetUrlValidator(allowPrivateTargets = true)
 ) {
+    fun maskQueueSecrets(queue: Queue): Queue = queue.copy(
+        pushAuthConfig = PushAuthConfig(
+            hmacSecret = queue.pushAuthConfig.hmacSecret?.takeIf { it.isNotBlank() }?.let { MASKED_SECRET },
+            bearerToken = queue.pushAuthConfig.bearerToken?.takeIf { it.isNotBlank() }?.let { MASKED_SECRET }
+        )
+    )
+
     fun buildQueueResponse(queue: Queue): QueueResponse {
         val now = System.currentTimeMillis()
         val stats = schedulerEngine.getEnrichedQueueStats(queue)
         val preview = BackoffCalculator.previewSchedule(queue.retryConfig)
         val tombstones = taskRepository.findActiveTombstones(queue.name, now)
         return QueueResponse(
-            queue = queue,
+            queue = maskQueueSecrets(queue),
             stats = stats,
             backoffSchedulePreview = preview,
             activeTombstonesCount = tombstones.size
@@ -45,23 +56,26 @@ fun Route.queueRoutes(
     }
 
     route("/api/v1/queues") {
-        // Lista todas as filas com estatísticas em tempo real
+        // List all queues with live statistics
         get {
             val queues = queueRepository.findAll().map { buildQueueResponse(it) }
             call.respond(HttpStatusCode.OK, queues)
         }
 
-        // Cria uma nova fila
+        // Create a new queue
         post {
             val req = call.receive<CreateQueueRequest>()
             val trimmedName = req.name.trim()
             if (!QUEUE_NAME_REGEX.matches(trimmedName)) {
                 throw DomainValidationException(
-                    "Nome de fila inválido '$trimmedName'. Use apenas letras, números, '-' ou '_' (máx 128 chars)."
+                    "Invalid queue name '$trimmedName'. Use only letters, numbers, '-' or '_' (max 128 chars)."
                 )
             }
             if (req.tombstoneTtlMs < 0L) {
-                throw DomainValidationException("tombstoneTtlMs deve ser >= 0")
+                throw DomainValidationException("tombstoneTtlMs must be >= 0.")
+            }
+            req.deadLetterConfig.webhookUrl?.takeIf { it.isNotBlank() }?.let { webhookUrl ->
+                urlValidator.validate(webhookUrl, "deadLetterConfig.webhookUrl")
             }
 
             val now = System.currentTimeMillis()
@@ -83,11 +97,11 @@ fun Route.queueRoutes(
             call.respond(HttpStatusCode.Created, buildQueueResponse(created))
         }
 
-        // Suporte a ações estilo GCP (:pause, :resume, :purge, :replay-dlq, :reset-circuit)
+        // GCP Cloud Tasks-style actions (:pause, :resume, :purge, :replay-dlq, :reset-circuit)
         post("/{nameAndAction}") {
-            val raw = call.parameters["nameAndAction"] ?: throw DomainValidationException("Parâmetro ausente")
+            val raw = call.parameters["nameAndAction"] ?: throw DomainValidationException("Missing path parameter.")
             if (!raw.contains(":")) {
-                throw DomainValidationException("Ação inválida em '$raw'. Esperado '{queueName}:{action}'")
+                throw DomainValidationException("Invalid action in '$raw'. Expected '{queueName}:{action}'.")
             }
             val queueName = raw.substringBefore(":")
             val action = raw.substringAfter(":")
@@ -105,13 +119,35 @@ fun Route.queueRoutes(
             patch {
                 val name = call.parameters["name"]!!
                 val req = call.receive<UpdateQueueRequest>()
+                val existing = queueRepository.findByName(name) ?: throw QueueNotFoundException(name)
+
+                req.deadLetterConfig?.webhookUrl?.takeIf { it.isNotBlank() }?.let { webhookUrl ->
+                    urlValidator.validate(webhookUrl, "deadLetterConfig.webhookUrl")
+                }
+
+                // Preserve existing secrets if client echoes back masked placeholders
+                val resolvedPushAuth = req.pushAuthConfig?.let { incoming ->
+                    PushAuthConfig(
+                        hmacSecret = if (incoming.hmacSecret == MASKED_SECRET) {
+                            existing.pushAuthConfig.hmacSecret
+                        } else {
+                            incoming.hmacSecret
+                        },
+                        bearerToken = if (incoming.bearerToken == MASKED_SECRET) {
+                            existing.pushAuthConfig.bearerToken
+                        } else {
+                            incoming.bearerToken
+                        }
+                    )
+                }
+
                 val now = System.currentTimeMillis()
                 val updated = queueRepository.updateConfig(
                     name = name,
                     rateLimits = req.rateLimits,
                     retryConfig = req.retryConfig,
                     circuitBreakerConfig = req.circuitBreakerConfig,
-                    pushAuthConfig = req.pushAuthConfig,
+                    pushAuthConfig = resolvedPushAuth,
                     deadLetterConfig = req.deadLetterConfig,
                     tombstoneTtlMs = req.tombstoneTtlMs,
                     nowMs = now
@@ -128,7 +164,7 @@ fun Route.queueRoutes(
                 schedulerEngine.onQueueDeleted(name)
                 call.respond(
                     HttpStatusCode.OK,
-                    BulkOperationResponse(name, 1, "Fila '$name' removida com sucesso.")
+                    BulkOperationResponse(name, 1, "Queue '$name' deleted successfully.")
                 )
             }
 
@@ -214,7 +250,7 @@ private fun handleQueueAction(
             HttpStatusCode.OK to BulkOperationResponse(
                 queueName = queueName,
                 affectedCount = purgedCount,
-                message = "$purgedCount task(s) agendada(s) cancelada(s) via Purge na fila '$queueName'."
+                message = "Purged $purgedCount scheduled task(s) from queue '$queueName'."
             )
         }
 
@@ -225,7 +261,7 @@ private fun handleQueueAction(
             HttpStatusCode.OK to BulkOperationResponse(
                 queueName = queueName,
                 affectedCount = replayed,
-                message = "$replayed task(s) da DLQ reenfileirada(s) para execução imediata na fila '$queueName'."
+                message = "Re-enqueued $replayed DLQ task(s) for immediate dispatch in queue '$queueName'."
             )
         }
 
@@ -235,6 +271,6 @@ private fun handleQueueAction(
             HttpStatusCode.OK to buildQueueResponse(queue)
         }
 
-        else -> throw DomainValidationException("Ação de fila desconhecida: ':$action'")
+        else -> throw DomainValidationException("Unknown queue action: ':$action'.")
     }
 }

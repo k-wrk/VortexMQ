@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>VortexMQ — Cloud Tasks Orchestrator &amp; Distributed Systems Studio</title>
-    <meta name="description" content="Plataforma multi-telas do VortexMQ: Orquestração HTTP Push, Token Bucket, Lei de Little, Circuit Breaker, HMAC-SHA256 Zero-Trust, W3C Tracing, Tombstones e Dead Letter Queue.">
+    <meta name="description" content="VortexMQ multi-screen platform: HTTP Push orchestration, Token Bucket, Little's Law, Circuit Breaker, Zero-Trust HMAC-SHA256, W3C Tracing, Tombstones, and Dead Letter Queue.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -15,12 +15,12 @@
         <!-- =================================================================== -->
         <!-- FLOATING VERTICAL ICON RAIL (6 DEDICATED SCREENS + THEME TOGGLE)    -->
         <!-- =================================================================== -->
-        <aside class="side-rail" aria-label="Navegação Principal">
+        <aside class="side-rail" aria-label="Main Navigation">
             <button class="brand-mark" id="btn-brand-logo" type="button" title="VortexMQ Studio">V</button>
 
-            <nav class="rail-pill" aria-label="Telas do VortexMQ">
+            <nav class="rail-pill" aria-label="VortexMQ Screens">
                 <!-- 1. Overview -->
-                <button class="rail-btn active" data-screen="overview" id="rail-overview" data-tooltip="1. Overview & Saúde Global" type="button">
+                <button class="rail-btn active" data-screen="overview" id="rail-overview" data-tooltip="1. Overview &amp; Global Health" type="button">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <rect x="3" y="3" width="7" height="7" rx="1.5"/>
                         <rect x="14" y="3" width="7" height="7" rx="1.5"/>
@@ -30,7 +30,7 @@
                 </button>
 
                 <!-- 2. Queues & Policies -->
-                <button class="rail-btn" data-screen="queues" id="rail-queues" data-tooltip="2. Filas & Simulador Backoff" type="button">
+                <button class="rail-btn" data-screen="queues" id="rail-queues" data-tooltip="2. Queues &amp; Backoff Simulator" type="button">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <polygon points="12 2 2 7 12 12 22 7 12 2"/>
                         <polyline points="2 17 12 22 22 17"/>
@@ -39,7 +39,7 @@
                 </button>
 
                 <!-- 3. Tasks Explorer -->
-                <button class="rail-btn" data-screen="tasks" id="rail-tasks" data-tooltip="3. Tasks & Waterfall Inspector" type="button">
+                <button class="rail-btn" data-screen="tasks" id="rail-tasks" data-tooltip="3. Tasks &amp; Waterfall Inspector" type="button">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <line x1="8" y1="6" x2="21" y2="6"/>
                         <line x1="8" y1="12" x2="21" y2="12"/>
@@ -51,7 +51,7 @@
                 </button>
 
                 <!-- 4. DLQ & Tombstones -->
-                <button class="rail-btn" data-screen="dlq" id="rail-dlq" data-tooltip="4. DLQ & Tombstones (409)" type="button">
+                <button class="rail-btn" data-screen="dlq" id="rail-dlq" data-tooltip="4. DLQ &amp; Tombstones (409)" type="button">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
                         <line x1="12" y1="8" x2="12" y2="12"/>
@@ -61,14 +61,14 @@
                 </button>
 
                 <!-- 5. Chaos & Load Lab -->
-                <button class="rail-btn" data-screen="chaos" id="rail-chaos" data-tooltip="5. Chaos & Load Lab (8 Cenários)" type="button">
+                <button class="rail-btn" data-screen="chaos" id="rail-chaos" data-tooltip="5. Chaos &amp; Load Lab (8 Scenarios)" type="button">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
                     </svg>
                 </button>
 
-                <!-- 6. Tracing W3C & Prometheus -->
-                <button class="rail-btn" data-screen="observability" id="rail-observability" data-tooltip="6. Tracing W3C & Prometheus" type="button">
+                <!-- 6. W3C Tracing & Prometheus -->
+                <button class="rail-btn" data-screen="observability" id="rail-observability" data-tooltip="6. W3C Tracing &amp; Prometheus" type="button">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
                     </svg>
@@ -77,7 +77,7 @@
 
             <!-- Bottom Theme Switcher (Light / Dark) -->
             <div class="rail-bottom-pill">
-                <button class="theme-toggle-btn" id="btn-toggle-theme" type="button" title="Alternar Tema Claro / Escuro">
+                <button class="theme-toggle-btn" id="btn-toggle-theme" type="button" title="Toggle Light / Dark Theme">
                     <svg id="theme-icon-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <circle cx="12" cy="12" r="5"/>
                         <line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
@@ -97,7 +97,7 @@
             <header class="page-topbar">
                 <div class="page-title-block">
                     <h1 id="page-heading">VortexMQ Overview</h1>
-                    <p id="page-subheading">Visão executiva do motor HTTP Push, taxa de entrega, resiliência e saúde das filas.</p>
+                    <p id="page-subheading">Executive overview of the HTTP Push engine, delivery rate, resilience, and queue health.</p>
                 </div>
 
                 <div class="topbar-controls">
@@ -107,12 +107,12 @@
                     </div>
 
                     <div class="queue-pill-select">
-                        <span>Fila Ativa</span>
-                        <select id="global-queue-select" aria-label="Selecionar Fila Ativa"></select>
+                        <span>Active Queue</span>
+                        <select id="global-queue-select" aria-label="Select Active Queue"></select>
                     </div>
 
-                    <button class="btn btn-primary" id="btn-global-new-task" type="button">+ Nova Task</button>
-                    <button class="btn" id="btn-global-new-queue" type="button">+ Nova Fila</button>
+                    <button class="btn btn-primary" id="btn-global-new-task" type="button">+ New Task</button>
+                    <button class="btn" id="btn-global-new-queue" type="button">+ New Queue</button>
                 </div>
             </header>
 
@@ -127,7 +127,7 @@
                             <div class="hero-metric">
                                 <span class="hero-metric-number" id="hero-ingested-val">0</span>
                                 <div class="hero-metric-meta">
-                                    <span>Tasks Ingeridas</span>
+                                    <span>Ingested Tasks</span>
                                     <span class="trend-up" id="hero-ingested-trend">↗ SQLite WAL</span>
                                 </div>
                             </div>
@@ -135,7 +135,7 @@
                             <div class="hero-metric">
                                 <span class="hero-metric-number" id="hero-throughput-val">5.0/s</span>
                                 <div class="hero-metric-meta">
-                                    <span>Taxa Token Bucket (λ)</span>
+                                    <span>Token Bucket Rate (λ)</span>
                                     <span class="trend-up" id="hero-tokens-trend">Tokens OK</span>
                                 </div>
                             </div>
@@ -143,8 +143,8 @@
                             <div class="hero-metric">
                                 <span class="hero-metric-number" id="hero-latency-val">0 ms</span>
                                 <div class="hero-metric-meta">
-                                    <span>Latência Média (W)</span>
-                                    <span class="trend-up" id="hero-inflight-trend">L = 0 em voo</span>
+                                    <span>Avg Latency (W)</span>
+                                    <span class="trend-up" id="hero-inflight-trend">L = 0 in-flight</span>
                                 </div>
                             </div>
                         </div>
@@ -153,40 +153,40 @@
                     <!-- Stacked Frosted Insight Card -->
                     <div class="insight-deck">
                         <div class="insight-card-back" aria-hidden="true"></div>
-                        <div class="insight-card-front" id="overview-insight-card" title="Abrir Chaos & Load Lab">
+                        <div class="insight-card-front" id="overview-insight-card" title="Open Chaos &amp; Load Lab">
                             <div class="insight-top">
                                 <span>✦ VortexMQ Insights</span>
                                 <span>↗</span>
                             </div>
                             <div class="insight-headline" id="insight-headline-text">
-                                Arquitetura Push saudável e pronta para carga
+                                Push architecture healthy and ready for load
                             </div>
                             <div class="insight-sub" id="insight-sub-text">
-                                HMAC-SHA256 Zero-Trust ativo • W3C traceparent propagado • Circuit Breaker CLOSED
+                                Zero-Trust HMAC-SHA256 active • W3C traceparent propagated • Circuit Breaker CLOSED
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Visual Bento Grid (Inspired by Reference Image) -->
+                <!-- Visual Bento Grid -->
                 <div class="overview-bento">
                     <!-- Tall Left Card: Flow & Queue Balance (Capsule Stacked Bars) -->
                     <article class="soft-card card-tall">
                         <div class="card-head">
                             <div>
-                                <h2 class="card-title">Fluxo da Fila</h2>
-                                <div class="card-subtitle" id="capsule-queue-subtitle">Fila: payments-push</div>
+                                <h2 class="card-title">Queue Flow</h2>
+                                <div class="card-subtitle" id="capsule-queue-subtitle">Queue: payments-push</div>
                             </div>
                             <span class="badge badge-running" id="capsule-queue-badge">RUNNING</span>
                         </div>
 
                         <div class="capsule-summary-grid">
                             <div>
-                                <div class="capsule-stat-label">Concluídas (2xx)</div>
+                                <div class="capsule-stat-label">Succeeded (2xx)</div>
                                 <div class="capsule-stat-val" id="capsule-ok-val">0</div>
                             </div>
                             <div>
-                                <div class="capsule-stat-label">Agendadas / DLQ</div>
+                                <div class="capsule-stat-label">Scheduled / DLQ</div>
                                 <div class="capsule-stat-val" id="capsule-pending-val">0 / 0</div>
                             </div>
                         </div>
@@ -199,7 +199,7 @@
                         <div class="card-head">
                             <div>
                                 <h2 class="card-title">Delivery Success Rate</h2>
-                                <div class="card-subtitle">Entregas HTTP 2xx vs. DLQ</div>
+                                <div class="card-subtitle">HTTP 2xx deliveries vs. DLQ</div>
                             </div>
                         </div>
 
@@ -231,11 +231,11 @@
 
                         <div class="arc-footer-split">
                             <div>
-                                <div class="capsule-stat-label">Tentativas</div>
+                                <div class="capsule-stat-label">Attempts</div>
                                 <div style="font-weight:700;font-size:15px;" id="arc-total-dispatches">0</div>
                             </div>
                             <div style="text-align:right;">
-                                <div class="capsule-stat-label">Sucessos 2xx</div>
+                                <div class="capsule-stat-label">2xx Successes</div>
                                 <div style="font-weight:700;font-size:15px;" id="arc-total-success">0</div>
                             </div>
                         </div>
@@ -246,7 +246,7 @@
                         <div class="card-head">
                             <div>
                                 <h2 class="card-title">Architecture Radar</h2>
-                                <div class="card-subtitle">6 dimensões de saúde da fila</div>
+                                <div class="card-subtitle">6 queue health dimensions</div>
                             </div>
                         </div>
                         <div id="overview-radar-svg" style="display:flex;align-items:center;justify-content:center;flex:1;"></div>
@@ -257,7 +257,7 @@
                         <div class="card-head">
                             <div>
                                 <h2 class="card-title">Risk &amp; Resilience Alerts</h2>
-                                <div class="card-subtitle">Circuit Breaker &amp; Deduplicação</div>
+                                <div class="card-subtitle">Circuit Breaker &amp; Deduplication</div>
                             </div>
                             <span class="badge badge-running" id="risk-status-pill">Low Risk</span>
                         </div>
@@ -296,7 +296,7 @@
                         <div class="card-head">
                             <div>
                                 <h2 class="card-title">Dispatch Activity &amp; Latency Distribution</h2>
-                                <div class="card-subtitle">Distribuição dos últimos disparos HTTP Push (Lei de Little: L = λ × W)</div>
+                                <div class="card-subtitle">Recent HTTP Push dispatches (Little's Law: L = λ × W)</div>
                             </div>
                         </div>
                         <div class="equalizer-layout">
@@ -332,11 +332,11 @@
                             </div>
                             <h3 style="font-size:15px;font-weight:700;">Chaos &amp; Push Studio</h3>
                             <p style="font-size:12px;color:var(--text-secondary);margin-top:4px;">
-                                Teste Backoff, Retry-After 429, Prioridades e Circuit Breaker em 1 clique.
+                                Test Backoff, Retry-After 429, Priorities, and Circuit Breaker in 1 click.
                             </p>
                         </div>
                         <button class="btn btn-primary" id="btn-cta-open-chaos" style="width:100%;margin-top:12px;" type="button">
-                            Abrir Laboratório →
+                            Open Lab →
                         </button>
                     </article>
                 </div>
@@ -352,12 +352,12 @@
                 <article class="soft-card">
                     <div class="card-head">
                         <div>
-                            <h2 class="card-title">Simulador Interativo de Backoff de 2 Fases (<code>maxDoublings</code>)</h2>
+                            <h2 class="card-title">Interactive Two-Phase Backoff Simulator (<code>maxDoublings</code>)</h2>
                             <div class="card-subtitle">
-                                Ajuste os parâmetros abaixo para visualizar a transição da Fase Exponencial (Verde) para Linear (Âmbar) e aplique na fila selecionada.
+                                Adjust the parameters below to visualize the transition from Exponential (Green) to Linear (Amber) backoff and apply it to the selected queue.
                             </div>
                         </div>
-                        <button class="btn btn-primary" id="btn-apply-sim-backoff" type="button">Aplicar na Fila Ativa</button>
+                        <button class="btn btn-primary" id="btn-apply-sim-backoff" type="button">Apply to Active Queue</button>
                     </div>
 
                     <div class="split-2col">
@@ -392,7 +392,7 @@
                 <article class="soft-card">
                     <div class="explorer-toolbar">
                         <div class="filter-pills" role="tablist">
-                            <button class="filter-pill active" data-task-filter="" type="button">TODAS</button>
+                            <button class="filter-pill active" data-task-filter="" type="button">ALL</button>
                             <button class="filter-pill" data-task-filter="SCHEDULED" type="button">SCHEDULED</button>
                             <button class="filter-pill" data-task-filter="DISPATCHING" type="button">DISPATCHING</button>
                             <button class="filter-pill" data-task-filter="SUCCEEDED" type="button">SUCCEEDED</button>
@@ -400,8 +400,8 @@
                         </div>
 
                         <div class="btn-group">
-                            <input type="search" class="search-input" id="input-task-search" placeholder="Filtrar por nome ou Trace ID...">
-                            <button class="btn btn-danger btn-sm" id="btn-tasks-purge" type="button">Purge Agendadas</button>
+                            <input type="search" class="search-input" id="input-task-search" placeholder="Filter by name or Trace ID...">
+                            <button class="btn btn-danger btn-sm" id="btn-tasks-purge" type="button">Purge Scheduled</button>
                         </div>
                     </div>
 
@@ -410,14 +410,14 @@
                             <thead>
                                 <tr>
                                     <th>Task Name</th>
-                                    <th>Prioridade</th>
-                                    <th>Estado</th>
-                                    <th>Destino HTTP</th>
-                                    <th>Tentativas</th>
+                                    <th>Priority</th>
+                                    <th>State</th>
+                                    <th>HTTP Target</th>
+                                    <th>Attempts</th>
                                     <th>W3C Trace ID</th>
                                     <th>Schedule / ETA</th>
-                                    <th>Último Status / Erro</th>
-                                    <th>Ações</th>
+                                    <th>Last Status / Error</th>
+                                    <th>Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="tasks-explorer-tbody"></tbody>
@@ -436,18 +436,18 @@
                         <div class="card-head">
                             <div>
                                 <h2 class="card-title">Dead Letter Queue (DLQ) Center</h2>
-                                <div class="card-subtitle">Tasks que esgotaram tentativas ou acionaram Fail-Fast</div>
+                                <div class="card-subtitle">Tasks that exhausted retries or triggered Fail-Fast</div>
                             </div>
-                            <button class="btn btn-warning btn-sm" id="btn-dlq-replay-all" type="button">Replay DLQ em Lote</button>
+                            <button class="btn btn-warning btn-sm" id="btn-dlq-replay-all" type="button">Batch Replay DLQ</button>
                         </div>
                         <div class="table-wrap">
                             <table class="data-table" style="min-width: 520px;">
                                 <thead>
                                     <tr>
                                         <th>Task Name</th>
-                                        <th>Tentativas</th>
-                                        <th>Motivo da Falha Final</th>
-                                        <th>Ações</th>
+                                        <th>Attempts</th>
+                                        <th>Final Failure Reason</th>
+                                        <th>Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody id="dlq-table-tbody"></tbody>
@@ -459,18 +459,18 @@
                     <article class="soft-card">
                         <div class="card-head">
                             <div>
-                                <h2 class="card-title">Tombstones Ativas (Deduplicação HTTP 409)</h2>
-                                <div class="card-subtitle">IDs reservados bloqueando recriação duplicada dentro do TTL</div>
+                                <h2 class="card-title">Active Tombstones (HTTP 409 Deduplication)</h2>
+                                <div class="card-subtitle">Reserved IDs blocking duplicate creation within the TTL window</div>
                             </div>
-                            <span class="badge badge-paused" id="dlq-tombstone-count-badge">0 ativas</span>
+                            <span class="badge badge-paused" id="dlq-tombstone-count-badge">0 active</span>
                         </div>
                         <div class="table-wrap">
                             <table class="data-table" style="min-width: 440px;">
                                 <thead>
                                     <tr>
-                                        <th>Task Name Reservado</th>
-                                        <th>Criada Em</th>
-                                        <th>Expira Em</th>
+                                        <th>Reserved Task Name</th>
+                                        <th>Created At</th>
+                                        <th>Expires At</th>
                                     </tr>
                                 </thead>
                                 <tbody id="tombstones-table-tbody"></tbody>
@@ -488,18 +488,18 @@
                     <article class="soft-card">
                         <div class="card-head">
                             <div>
-                                <h2 class="card-title">Laboratório Arquitetural (8 Cenários em 1 Clique)</h2>
-                                <div class="card-subtitle">Dispare cargas reais contra o Mock Worker e acompanhe os eventos SSE ao lado</div>
+                                <h2 class="card-title">Architecture Lab (8 One-Click Scenarios)</h2>
+                                <div class="card-subtitle">Fire live workloads against the Mock Worker and watch SSE events stream alongside</div>
                             </div>
                         </div>
 
                         <div class="scenario-grid">
                             <button class="scenario-card" id="btn-scenario-success" type="button">
                                 <div class="scenario-card-head">
-                                    <span>1. Push Zero-Trust</span>
+                                    <span>1. Zero-Trust Push</span>
                                     <span class="badge badge-succeeded">200 OK</span>
                                 </div>
-                                <div class="scenario-card-desc">Envia task assinada com <code>HMAC-SHA256</code> e propaga <code>traceparent</code> W3C.</div>
+                                <div class="scenario-card-desc">Sends a task signed with <code>HMAC-SHA256</code> and propagates W3C <code>traceparent</code>.</div>
                             </button>
 
                             <button class="scenario-card" id="btn-scenario-backoff" type="button">
@@ -507,7 +507,7 @@
                                     <span>2. Backoff Auto-Heal</span>
                                     <span class="badge badge-scheduled">2x 503</span>
                                 </div>
-                                <div class="scenario-card-desc">Falha 2x com HTTP 503 (aplicando Exponential Backoff) e sucede na 3ª tentativa.</div>
+                                <div class="scenario-card-desc">Fails 2x with HTTP 503 (applying Exponential Backoff) and succeeds on the 3rd attempt.</div>
                             </button>
 
                             <button class="scenario-card" id="btn-scenario-retry-after" type="button">
@@ -515,15 +515,15 @@
                                     <span>3. Retry-After: 4s</span>
                                     <span class="badge badge-paused">HTTP 429</span>
                                 </div>
-                                <div class="scenario-card-desc">Worker retorna <code>429 Too Many Requests</code> com <code>Retry-After: 4</code> (Backpressure cooperativo).</div>
+                                <div class="scenario-card-desc">Worker returns <code>429 Too Many Requests</code> with <code>Retry-After: 4</code> (cooperative backpressure).</div>
                             </button>
 
                             <button class="scenario-card" id="btn-scenario-priority-batch" type="button">
                                 <div class="scenario-card-head">
-                                    <span>4. Prioridade Batch</span>
+                                    <span>4. Priority Batch</span>
                                     <span class="badge badge-dispatching">6 Tasks</span>
                                 </div>
-                                <div class="scenario-card-desc">Envia lote com 4 <code>LOW (-10)</code> lentas e 2 <code>CRITICAL (20)</code> que furam a fila.</div>
+                                <div class="scenario-card-desc">Submits 4 slow <code>LOW (-10)</code> tasks and 2 <code>CRITICAL (20)</code> tasks that jump the queue.</div>
                             </button>
 
                             <button class="scenario-card" id="btn-scenario-circuit-trip" type="button">
@@ -531,31 +531,31 @@
                                     <span>5. Trip Circuit Breaker</span>
                                     <span class="badge badge-dead_letter">CB → OPEN</span>
                                 </div>
-                                <div class="scenario-card-desc">Envia 6 falhas HTTP 503 para abrir o Circuit Breaker e proteger o backlog.</div>
+                                <div class="scenario-card-desc">Sends 6 HTTP 503 failures to open the Circuit Breaker and protect the backlog.</div>
                             </button>
 
                             <button class="scenario-card" id="btn-scenario-tombstone" type="button">
                                 <div class="scenario-card-head">
-                                    <span>6. Colisão Tombstone</span>
+                                    <span>6. Tombstone Collision</span>
                                     <span class="badge badge-paused">409 Conflict</span>
                                 </div>
-                                <div class="scenario-card-desc">Envia o mesmo ID determinístico 2x seguidas para acionar a barreira de deduplicação.</div>
+                                <div class="scenario-card-desc">Submits the same deterministic ID twice in a row to trigger the deduplication guard.</div>
                             </button>
 
                             <button class="scenario-card" id="btn-scenario-dlq" type="button">
                                 <div class="scenario-card-head">
-                                    <span>7. Esgotar → DLQ</span>
+                                    <span>7. Exhaust → DLQ</span>
                                     <span class="badge badge-dead_letter">DLQ Hook</span>
                                 </div>
-                                <div class="scenario-card-desc">Falha todas as tentativas com HTTP 500 até mover para DLQ e disparar Webhook.</div>
+                                <div class="scenario-card-desc">Fails all attempts with HTTP 500 until moved to the DLQ and firing the DLQ Webhook.</div>
                             </button>
 
                             <button class="scenario-card" id="btn-scenario-delayed" type="button">
                                 <div class="scenario-card-head">
                                     <span>8. Delayed (+20s)</span>
-                                    <span class="badge badge-scheduled">Agendada</span>
+                                    <span class="badge badge-scheduled">Scheduled</span>
                                 </div>
-                                <div class="scenario-card-desc">Agenda task para +20s no futuro (force a execução com <code>:run</code> na tela Tasks).</div>
+                                <div class="scenario-card-desc">Schedules a task +20s in the future (force execution with <code>:run</code> on the Tasks screen).</div>
                             </button>
                         </div>
                     </article>
@@ -563,13 +563,13 @@
                     <article class="soft-card">
                         <div class="card-head">
                             <div>
-                                <h2 class="card-title">Console SSE em Tempo Real</h2>
+                                <h2 class="card-title">Live SSE Console</h2>
                                 <div class="card-subtitle"><code>GET /api/v1/events/stream</code></div>
                             </div>
-                            <button class="btn btn-sm" id="btn-clear-sse" type="button">Limpar</button>
+                            <button class="btn btn-sm" id="btn-clear-sse" type="button">Clear</button>
                         </div>
                         <div class="feed-list" id="sse-console-list">
-                            <div class="empty-state">Aguardando eventos em tempo real do servidor...</div>
+                            <div class="empty-state">Waiting for real-time server events...</div>
                         </div>
                     </article>
                 </div>
@@ -583,10 +583,10 @@
                     <article class="soft-card">
                         <div class="card-head">
                             <div>
-                                <h2 class="card-title">Entregas Zero-Trust (Mock Worker &amp; DLQ Hook)</h2>
-                                <div class="card-subtitle">Validação criptográfica <code>HMAC-SHA256</code> e <code>traceparent</code> W3C</div>
+                                <h2 class="card-title">Zero-Trust Deliveries (Mock Worker &amp; DLQ Hook)</h2>
+                                <div class="card-subtitle">Cryptographic <code>HMAC-SHA256</code> verification and W3C <code>traceparent</code></div>
                             </div>
-                            <button class="btn btn-sm" id="btn-clear-worker-logs" type="button">Limpar Logs</button>
+                            <button class="btn btn-sm" id="btn-clear-worker-logs" type="button">Clear Logs</button>
                         </div>
                         <div class="feed-list" id="obs-worker-feed"></div>
                     </article>
@@ -594,15 +594,15 @@
                     <article class="soft-card">
                         <div class="card-head">
                             <div>
-                                <h2 class="card-title">Métricas Prometheus (<code>GET /metrics</code>)</h2>
-                                <div class="card-subtitle">Formato oficial Text Exposition 0.0.4</div>
+                                <h2 class="card-title">Prometheus Metrics (<code>GET /metrics</code>)</h2>
+                                <div class="card-subtitle">Official Text Exposition Format 0.0.4</div>
                             </div>
                             <div class="btn-group">
-                                <button class="btn btn-sm" id="btn-copy-prom" type="button">Copiar</button>
-                                <a class="btn btn-sm btn-blue" href="/metrics" target="_blank" rel="noopener">Abrir Raw</a>
+                                <button class="btn btn-sm" id="btn-copy-prom" type="button">Copy</button>
+                                <a class="btn btn-sm btn-blue" href="/metrics" target="_blank" rel="noopener">Open Raw</a>
                             </div>
                         </div>
-                        <pre class="code-block" id="obs-prometheus-raw">Carregando /metrics...</pre>
+                        <pre class="code-block" id="obs-prometheus-raw">Loading /metrics...</pre>
                     </article>
                 </div>
             </section>
@@ -613,29 +613,29 @@
     <div class="modal-backdrop" id="modal-queue">
         <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-queue-title">
             <div class="modal-header">
-                <h3 id="modal-queue-title">Configurar Fila</h3>
-                <button class="btn btn-sm" id="btn-close-queue-modal" type="button">Fechar</button>
+                <h3 id="modal-queue-title">Configure Queue</h3>
+                <button class="btn btn-sm" id="btn-close-queue-modal" type="button">Close</button>
             </div>
             <form id="form-queue">
                 <div class="form-grid">
                     <div class="form-field full">
-                        <label for="input-queue-name">Nome da Fila</label>
-                        <input type="text" id="input-queue-name" placeholder="ex: orders-dispatch" required>
+                        <label for="input-queue-name">Queue Name</label>
+                        <input type="text" id="input-queue-name" placeholder="e.g. orders-dispatch" required>
                     </div>
                     <div class="form-field">
                         <label for="input-rate-per-sec">maxDispatchesPerSecond (λ Token Bucket)</label>
                         <input type="number" step="0.1" min="0.1" id="input-rate-per-sec" value="5.0" required>
                     </div>
                     <div class="form-field">
-                        <label for="input-burst-size">maxBurstSize (Capacidade do Balde)</label>
+                        <label for="input-burst-size">maxBurstSize (Bucket Capacity)</label>
                         <input type="number" min="1" id="input-burst-size" value="5" required>
                     </div>
                     <div class="form-field">
-                        <label for="input-max-concurrent">maxConcurrentDispatches (Semáforo L)</label>
+                        <label for="input-max-concurrent">maxConcurrentDispatches (Semaphore L)</label>
                         <input type="number" min="1" id="input-max-concurrent" value="3" required>
                     </div>
                     <div class="form-field">
-                        <label for="input-max-attempts">maxAttempts (-1 = ilimitado)</label>
+                        <label for="input-max-attempts">maxAttempts (-1 = unlimited)</label>
                         <input type="number" min="-1" id="input-max-attempts" value="4" required>
                     </div>
                     <div class="form-field">
@@ -651,11 +651,11 @@
                         <input type="number" min="0" max="20" id="input-max-doublings" value="2" required>
                     </div>
                     <div class="form-field">
-                        <label for="input-non-retryable">nonRetryableStatusCodes (CSV ex: 400,422)</label>
-                        <input type="text" id="input-non-retryable" placeholder="Vazio = tenta todos (padrão GCP)">
+                        <label for="input-non-retryable">nonRetryableStatusCodes (CSV e.g. 400,422)</label>
+                        <input type="text" id="input-non-retryable" placeholder="Empty = retry all (GCP default)">
                     </div>
                     <div class="form-field">
-                        <label for="input-tombstone-ttl">tombstoneTtlMs (Janela Deduplicação ms)</label>
+                        <label for="input-tombstone-ttl">tombstoneTtlMs (Deduplication Window ms)</label>
                         <input type="number" min="0" id="input-tombstone-ttl" value="3600000" required>
                     </div>
                     <div class="form-field">
@@ -668,16 +668,16 @@
                     </div>
                     <div class="form-field">
                         <label for="input-hmac-secret">HMAC-SHA256 Signing Secret</label>
-                        <input type="text" id="input-hmac-secret" placeholder="ex: vortex-hmac-secret-2026">
+                        <input type="text" id="input-hmac-secret" placeholder="Optional HMAC-SHA256 secret">
                     </div>
                     <div class="form-field full">
-                        <label for="input-dlq-webhook">Dead Letter Webhook URL (Opcional)</label>
+                        <label for="input-dlq-webhook">Dead Letter Webhook URL (Optional)</label>
                         <input type="url" id="input-dlq-webhook" placeholder="http://localhost:8080/api/v1/mock-dlq-webhook">
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button class="btn" type="button" id="btn-cancel-queue-modal">Cancelar</button>
-                    <button class="btn btn-primary" type="submit">Salvar Fila</button>
+                    <button class="btn" type="button" id="btn-cancel-queue-modal">Cancel</button>
+                    <button class="btn btn-primary" type="submit">Save Queue</button>
                 </div>
             </form>
         </div>
@@ -687,30 +687,30 @@
     <div class="modal-backdrop" id="modal-task">
         <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-task-title">
             <div class="modal-header">
-                <h3 id="modal-task-title">Agendar Nova Task HTTP Push</h3>
-                <button class="btn btn-sm" id="btn-close-task-modal" type="button">Fechar</button>
+                <h3 id="modal-task-title">Schedule New HTTP Push Task</h3>
+                <button class="btn btn-sm" id="btn-close-task-modal" type="button">Close</button>
             </div>
             <form id="form-task">
                 <div class="form-grid">
                     <div class="form-field">
-                        <label for="input-task-name">Task Name / ID (Opcional — ativa Tombstone)</label>
-                        <input type="text" id="input-task-name" placeholder="Vazio = gera UUID automático">
+                        <label for="input-task-name">Task Name / ID (Optional — enables Tombstone)</label>
+                        <input type="text" id="input-task-name" placeholder="Empty = auto-generated UUID">
                     </div>
                     <div class="form-field">
-                        <label for="input-task-priority">Prioridade sob Contenção</label>
+                        <label for="input-task-priority">Contention Priority</label>
                         <select id="input-task-priority">
-                            <option value="20">CRITICAL (20) — Fura fila imediato</option>
-                            <option value="10">HIGH (10) — Alta prioridade</option>
-                            <option value="0" selected>NORMAL (0) — Padrão</option>
+                            <option value="20">CRITICAL (20) — Immediate jump-ahead</option>
+                            <option value="10">HIGH (10) — High priority</option>
+                            <option value="0" selected>NORMAL (0) — Default</option>
                             <option value="-10">LOW (-10) — Background / Batch</option>
                         </select>
                     </div>
                     <div class="form-field">
-                        <label for="input-task-delay">Atraso Inicial (delaySeconds)</label>
+                        <label for="input-task-delay">Initial Delay (delaySeconds)</label>
                         <input type="number" min="0" id="input-task-delay" value="0" required>
                     </div>
                     <div class="form-field">
-                        <label for="input-task-method">Método HTTP</label>
+                        <label for="input-task-method">HTTP Method</label>
                         <select id="input-task-method">
                             <option value="POST" selected>POST</option>
                             <option value="PUT">PUT</option>
@@ -720,7 +720,7 @@
                         </select>
                     </div>
                     <div class="form-field">
-                        <label for="input-task-deadline">dispatchDeadlineMs (Timeout por tentativa)</label>
+                        <label for="input-task-deadline">dispatchDeadlineMs (Per-attempt timeout)</label>
                         <input type="number" min="200" max="600000" id="input-task-deadline" value="15000" required>
                     </div>
                     <div class="form-field full">
@@ -728,13 +728,13 @@
                         <input type="url" id="input-task-url" required>
                     </div>
                     <div class="form-field full">
-                        <label for="input-task-body">Payload JSON (Body)</label>
-                        <textarea id="input-task-body" rows="4">{"orderId": "ORD-9021", "amount": 249.90, "currency": "BRL"}</textarea>
+                        <label for="input-task-body">JSON Payload (Body)</label>
+                        <textarea id="input-task-body" rows="4">{"orderId": "ORD-9021", "amount": 249.90, "currency": "USD"}</textarea>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button class="btn" type="button" id="btn-cancel-task-modal">Cancelar</button>
-                    <button class="btn btn-primary" type="submit">Criar e Enfileirar Task</button>
+                    <button class="btn" type="button" id="btn-cancel-task-modal">Cancel</button>
+                    <button class="btn btn-primary" type="submit">Create &amp; Enqueue Task</button>
                 </div>
             </form>
         </div>
@@ -744,10 +744,31 @@
     <div class="modal-backdrop" id="modal-inspector">
         <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-inspector-title">
             <div class="modal-header">
-                <h3 id="modal-inspector-title">Waterfall de Execuções &amp; Spans W3C</h3>
-                <button class="btn btn-sm" id="btn-close-inspector-modal" type="button">Fechar</button>
+                <h3 id="modal-inspector-title">Execution Waterfall &amp; W3C Spans</h3>
+                <button class="btn btn-sm" id="btn-close-inspector-modal" type="button">Close</button>
             </div>
             <div id="inspector-content"></div>
+        </div>
+    </div>
+
+    <!-- Modal: API Key Authentication -->
+    <div class="modal-backdrop" id="modal-auth">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-auth-title" style="max-width: 440px;">
+            <div class="modal-header">
+                <h3 id="modal-auth-title">VortexMQ API Key Authentication</h3>
+            </div>
+            <form id="form-auth">
+                <div class="form-grid" style="grid-template-columns: 1fr;">
+                    <div class="form-field full">
+                        <label for="input-api-key">API Key (<code>X-API-Key</code>)</label>
+                        <input type="password" id="input-api-key" placeholder="Enter your VortexMQ API key" autocomplete="off" required>
+                    </div>
+                </div>
+                <div id="auth-error-msg" style="color: var(--accent-rose); font-size: 12.5px; margin-top: 8px; min-height: 18px;"></div>
+                <div class="modal-footer">
+                    <button class="btn btn-primary" id="btn-auth-submit" type="submit">Sign In</button>
+                </div>
+            </form>
         </div>
     </div>
 

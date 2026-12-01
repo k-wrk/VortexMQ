@@ -1,17 +1,19 @@
 <configuration>
+    <property name="LOG_LEVEL" value="${VORTEXMQ_LOG_LEVEL:-INFO}"/>
+
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
-            <pattern>%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n</pattern>
+            <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] [%X{call-id:-}] %logger{36} - %msg%n</pattern>
         </encoder>
     </appender>
 
-    <logger name="org.eclipse.jetty" level="INFO"/>
     <logger name="io.netty" level="INFO"/>
     <logger name="Exposed" level="WARN"/>
+    <logger name="org.flywaydb" level="INFO"/>
     <logger name="com.zaxxer.hikari" level="INFO"/>
-    <logger name="com.vortexmq" level="INFO"/>
+    <logger name="com.vortexmq" level="${LOG_LEVEL}"/>
 
-    <root level="INFO">
+    <root level="${LOG_LEVEL}">
         <appender-ref ref="STDOUT"/>
     </root>
 </configuration>

@@ -1,62 +1,78 @@
-# VortexMQ — Orquestrador de Filas HTTP Push
+# VortexMQ — HTTP Push Task Queue
 
-O **VortexMQ** é um motor de filas distribuídas orientado a **HTTP Push**, inspirado na arquitetura do **Google Cloud Tasks**, construído com **Kotlin 1.9**, **Ktor 2.3**, **Coroutines** e **SQLite (JetBrains Exposed + HikariCP em modo WAL)**.
+**VortexMQ** is a self-hosted, production-ready, open-source **HTTP Push Task Queue** inspired by **Google Cloud Tasks**, built with **Kotlin 2.1**, **Ktor 3.1**, **JDK 21**, **Coroutines**, **Flyway**, and **SQLite (JetBrains Exposed + HikariCP in WAL mode)**.
 
-Além de funcionar como um emulador local e serviço autocontido de agendamento e disparo de tarefas HTTP, o VortexMQ foi desenhado como um **estudo de referência prática de Arquitetura de Software e Sistemas Distribuídos**.
+Designed to run as a lightweight, self-contained task orchestration service (single fat JAR or Docker image) while also serving as a practical reference architecture for **Software Architecture**, **Asynchronous Concurrency**, and **Distributed Systems**.
 
 ---
 
-## Principais Recursos
+## Core Capabilities
 
-| Pilar Arquitetural | Implementação no VortexMQ | Referência |
+| Architectural Pillar | VortexMQ Implementation | Reference |
 |---|---|---|
-| **Controle de Fluxo (Lei de Little)** | Token Bucket contínuo ($\lambda$) + Semáforo de concorrência em voo ($L$) | [ADR-001](ADR-001-hexagonal-and-push-orchestration.md) |
-| **Deduplicação & Crash Recovery** | Barreira de *Tombstones* (`HTTP 409`) + *Lease Reaper* automático | [ADR-002](ADR-002-at-least-once-tombstones-and-leases.md) |
-| **Resiliência em 3 Camadas** | Exponential Backoff de 2 Fases (`maxDoublings`) + Circuit Breaker (`CLOSED/OPEN/HALF_OPEN`) + DLQ | [ADR-003](ADR-003-resilience-backoff-and-circuit-breaker.md) |
-| **Motor Reativo Híbrido** | `Channel.CONFLATED` + `withTimeoutOrNull(nextWakeUpMs)` sobre SQLite `WAL` | [ADR-004](ADR-004-reactive-scheduler-and-sqlite-wal.md) |
-| **Segurança & Observabilidade** | Assinatura `HMAC-SHA256` Zero-Trust + `W3C traceparent` + Prometheus `/metrics` + SSE | [ADR-005](ADR-005-zero-trust-hmac-and-distributed-tracing.md) |
-| **Refinamentos de Produção** | Backpressure cooperativo (`Retry-After`), Priorização sob contenção e *Graceful In-Flight Draining* | [ADR-006](ADR-006-cooperative-backpressure-priority-and-graceful-drain.md) |
+| **Flow Control (Little's Law)** | Continuous Token Bucket ($\lambda$) + In-flight concurrency semaphore ($L$) | [ADR-001](ADR-001-hexagonal-and-push-orchestration.md) |
+| **Deduplication & Crash Recovery** | Tombstone barrier (`HTTP 409`) + automatic Lease Reaper | [ADR-002](ADR-002-at-least-once-tombstones-and-leases.md) |
+| **3-Layer Resilience** | 2-Phase Exponential Backoff (`maxDoublings`) + Circuit Breaker (`CLOSED/OPEN/HALF_OPEN`) + DLQ | [ADR-003](ADR-003-resilience-backoff-and-circuit-breaker.md) |
+| **Hybrid Reactive Engine** | `Channel.CONFLATED` + `withTimeoutOrNull(nextWakeUpMs)` on SQLite `WAL` | [ADR-004](ADR-004-reactive-scheduler-and-sqlite-wal.md) |
+| **Security & Observability** | Zero-Trust `HMAC-SHA256` + API Key Auth + SSRF protection + `W3C traceparent` + Prometheus `/metrics` + SSE | [ADR-005](ADR-005-zero-trust-hmac-and-distributed-tracing.md) |
+| **Production Refinements** | Cooperative backpressure (`Retry-After`), Priority scheduling under contention & Graceful In-Flight Draining | [ADR-006](ADR-006-cooperative-backpressure-priority-and-graceful-drain.md) |
 
 ---
 
-## Quickstart em 30 Segundos
+## 30-Second Quickstart
 
-### Pré-requisitos
-- **Java 17+** (OpenJDK ou equivalente)
-- **Git**
+### Option A: Docker (Recommended)
 
-### 1. Clonar e Iniciar o Servidor Ktor + Dashboard
+=== "Production Mode"
+
+    ```bash
+    docker run -d --name vortexmq \
+      -p 8080:8080 \
+      -v vortexmq-data:/data \
+      -e VORTEXMQ_MODE=production \
+      -e VORTEXMQ_API_KEYS="replace-with-strong-random-key" \
+      -e VORTEXMQ_DB_URL="jdbc:sqlite:/data/vortexmq.db" \
+      ghcr.io/k-wrk/vortexmq:0.1.0
+    ```
+
+=== "Local Demo / Chaos Lab"
+
+    ```bash
+    docker run --rm -p 8080:8080 \
+      -e VORTEXMQ_MODE=dev \
+      ghcr.io/k-wrk/vortexmq:0.1.0
+    ```
+
+### Option B: Run from Source (JDK 21+)
 
 === "Linux / macOS"
 
     ```bash
-    git clone https://github.com/k-wrk/vortexmq.git
+    git clone https://github.com/k-wrk/VortexMQ.git
     cd vortexmq
-    ./gradlew run
+    VORTEXMQ_MODE=dev ./gradlew run
     ```
 
 === "Windows (PowerShell)"
 
     ```powershell
-    git clone https://github.com/k-wrk/vortexmq.git
+    git clone https://github.com/k-wrk/VortexMQ.git
     cd vortexmq
-    .\gradlew.bat run
+    $env:VORTEXMQ_MODE="dev"; .\gradlew.bat run
     ```
 
-Ao iniciar, o VortexMQ cria automaticamente o banco local `vortexmq.db` em modo `WAL` e pré-configura duas filas prontas para experimentação (`payments-push` e `webhooks-high-throughput`).
+In `dev` mode, VortexMQ automatically initializes `vortexmq.db` in `WAL` mode via Flyway migrations and seeds two sample queues (`payments-push` and `webhooks-high-throughput`) along with the built-in mock worker for experimentation.
 
-### 2. Acessar o Control Plane Multi-Telas
+### Access the Multi-Screen Control Plane
 
-Abra no navegador:
+Open in your browser:
 
-- **Control Plane (6 Telas):** `http://localhost:8080/`
-- **Health Check:** `http://localhost:8080/api/v1/health`
-- **Métricas Prometheus:** `http://localhost:8080/metrics`
-- **Stream SSE em Tempo Real:** `http://localhost:8080/api/v1/events/stream`
+- **Control Plane (6 Screens):** `http://localhost:8080/`
+- **Health Probes:** `http://localhost:8080/api/v1/health/live` & `http://localhost:8080/api/v1/health/ready`
+- **Prometheus Metrics:** `http://localhost:8080/metrics`
+- **Real-Time SSE Stream:** `http://localhost:8080/api/v1/events/stream`
 
-### 3. Executar a Documentação Zensical Localmente
-
-Você pode visualizar ou editar esta documentação com hot-reload usando `uvx`:
+### Preview Documentation Locally (Zensical)
 
 ```bash
 uvx zensical serve
@@ -64,9 +80,10 @@ uvx zensical serve
 
 ---
 
-## Mapa de Navegação da Documentação
+## Documentation Navigation Map
 
-- [**Arquitetura & ADRs**](ARCHITECTURE.md): Aprofunde-se nos 6 *Architectural Decision Records* com fórmulas matemáticas, diagramas Mermaid e trade-offs.
-- [**Referência da API REST & SSE**](api-reference.md): Todos os endpoints, payloads JSON, códigos HTTP e headers injetados (`X-VortexMQ-*`, `traceparent`, `X-VortexMQ-Signature`).
-- [**Dashboard & Chaos Lab**](dashboard-guide.md): Tour visual pelas 6 telas do Control Plane e pelos 8 cenários do Laboratório de Caos.
-- [**Operação & Testes**](operations-and-testing.md): Variáveis de ambiente, Graceful Shutdown, scraping no Prometheus e cobertura de testes JUnit 5.
+- [**Production Guide**](production-guide.md): Full environment variable reference, security checklist, Docker & Kubernetes deployment, SQLite WAL backup strategies, and v0.2+ PostgreSQL roadmap.
+- [**Architecture & ADRs**](ARCHITECTURE.md): Deep dive into all 6 Architectural Decision Records with mathematical formulas, Mermaid diagrams, and engineering trade-offs.
+- [**REST API & SSE Reference**](api-reference.md): All endpoints, API key authentication, health probes, secret masking, JSON payloads, HTTP status codes, and injected push headers (`X-VortexMQ-*`, `traceparent`, `X-VortexMQ-Signature`).
+- [**Dashboard & Chaos Lab**](dashboard-guide.md): Visual tour of the 6 Control Plane screens and 8 one-click Chaos Studio scenarios.
+- [**Operations & Testing**](operations-and-testing.md): Graceful shutdown, Prometheus scraping configuration, and JUnit 5 test suite coverage.

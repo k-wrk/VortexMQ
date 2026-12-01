@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package com.vortexmq.api.routes
 
 import com.vortexmq.api.dto.BatchCreateTasksRequest
@@ -5,6 +6,7 @@ import com.vortexmq.api.dto.BatchCreateTasksResponse
 import com.vortexmq.api.dto.BatchTaskError
 import com.vortexmq.api.dto.CreateTaskRequest
 import com.vortexmq.api.dto.TaskDetailResponse
+import com.vortexmq.config.VortexConfig
 import com.vortexmq.domain.model.DomainValidationException
 import com.vortexmq.domain.model.Queue
 import com.vortexmq.domain.model.QueueNotFoundException
@@ -18,9 +20,9 @@ import com.vortexmq.engine.VortexEventHub
 import com.vortexmq.engine.VortexMetricsRegistry
 import com.vortexmq.port.QueueRepository
 import com.vortexmq.port.TaskRepository
+import com.vortexmq.security.TargetUrlValidator
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
-import io.ktor.server.application.call
 import io.ktor.server.request.receive
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
@@ -29,6 +31,7 @@ import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
+import java.nio.charset.StandardCharsets
 import java.util.UUID
 
 private val TASK_NAME_REGEX = Regex("^[a-zA-Z0-9._-]{1,128}$")
@@ -36,9 +39,11 @@ private val TASK_NAME_REGEX = Regex("^[a-zA-Z0-9._-]{1,128}$")
 fun Route.taskRoutes(
     queueRepository: QueueRepository,
     taskRepository: TaskRepository,
-    schedulerEngine: TaskSchedulerEngine
+    schedulerEngine: TaskSchedulerEngine,
+    config: VortexConfig = VortexConfig.forDevelopment(),
+    urlValidator: TargetUrlValidator = TargetUrlValidator(config)
 ) {
-    // Endpoint global de telemetria: lista as tentativas mais recentes de todas as filas
+    // Global telemetry endpoint: list recent dispatch attempts across all queues
     get("/api/v1/attempts/recent") {
         val limit = call.request.queryParameters["limit"]?.toIntOrNull()?.coerceIn(1, 100) ?: 35
         val attempts = taskRepository.findRecentAttempts(limit)
@@ -46,7 +51,7 @@ fun Route.taskRoutes(
     }
 
     route("/api/v1/queues/{queueName}/tasks") {
-        // Lista tasks de uma fila com filtro opcional por estado
+        // List tasks in a queue with optional state filter
         get {
             val queueName = call.parameters["queueName"]!!
             queueRepository.findByName(queueName) ?: throw QueueNotFoundException(queueName)
@@ -54,7 +59,7 @@ fun Route.taskRoutes(
             val stateParam = call.request.queryParameters["state"]?.takeIf { it.isNotBlank() }
             val stateFilter = stateParam?.let {
                 runCatching { TaskState.valueOf(it.uppercase()) }.getOrElse {
-                    throw DomainValidationException("Estado de task inválido: '$stateParam'")
+                    throw DomainValidationException("Invalid task state: '$stateParam'.")
                 }
             }
             val limit = call.request.queryParameters["limit"]?.toIntOrNull()?.coerceIn(1, 500) ?: 100
@@ -63,7 +68,7 @@ fun Route.taskRoutes(
             call.respond(HttpStatusCode.OK, tasks)
         }
 
-        // Cria uma nova task na fila com verificação transacional de deduplicação (Tombstone) e propagação W3C traceparent
+        // Create a task with transactional Tombstone deduplication and W3C traceparent propagation
         post {
             val queueName = call.parameters["queueName"]!!
             val queue = queueRepository.findByName(queueName) ?: throw QueueNotFoundException(queueName)
@@ -73,27 +78,28 @@ fun Route.taskRoutes(
                 queue = queue,
                 req = req,
                 incomingHeaderTraceparent = call.request.headers["traceparent"],
-                taskRepository = taskRepository
+                taskRepository = taskRepository,
+                config = config,
+                urlValidator = urlValidator
             )
 
-            // Acorda o Scheduler imediatamente
             schedulerEngine.notifyWakeUp()
 
             call.response.header("traceparent", created.traceparent)
             call.respond(HttpStatusCode.Created, created)
         }
 
-        // Batch Ingestion: POST /api/v1/queues/{queueName}/tasks/batch
+        // Batch ingestion: POST /api/v1/queues/{queueName}/tasks/batch
         post("/batch") {
-            handleBatchIngestion(call, queueRepository, taskRepository, schedulerEngine)
+            handleBatchIngestion(call, queueRepository, taskRepository, schedulerEngine, config, urlValidator)
         }
 
-        // Suporte a ações estilo GCP (:run, :replay, e tasks:batch)
+        // GCP Cloud Tasks-style actions (:run, :replay)
         post("/{taskAndAction}") {
             val queueName = call.parameters["queueName"]!!
-            val raw = call.parameters["taskAndAction"] ?: throw DomainValidationException("Parâmetro ausente")
+            val raw = call.parameters["taskAndAction"] ?: throw DomainValidationException("Missing path parameter.")
             if (!raw.contains(":")) {
-                throw DomainValidationException("Ação inválida em '$raw'. Esperado '{taskName}:{action}'")
+                throw DomainValidationException("Invalid action in '$raw'. Expected '{taskName}:{action}'.")
             }
             val taskName = raw.substringBefore(":")
             val action = raw.substringAfter(":")
@@ -146,14 +152,16 @@ private suspend fun handleBatchIngestion(
     call: ApplicationCall,
     queueRepository: QueueRepository,
     taskRepository: TaskRepository,
-    schedulerEngine: TaskSchedulerEngine
+    schedulerEngine: TaskSchedulerEngine,
+    config: VortexConfig,
+    urlValidator: TargetUrlValidator
 ) {
     val queueName = call.parameters["queueName"]!!
     val queue = queueRepository.findByName(queueName) ?: throw QueueNotFoundException(queueName)
     val batchReq = call.receive<BatchCreateTasksRequest>()
 
-    if (batchReq.tasks.isEmpty() || batchReq.tasks.size > 200) {
-        throw DomainValidationException("O lote (batch) deve conter entre 1 e 200 tasks.")
+    if (batchReq.tasks.isEmpty() || batchReq.tasks.size > config.maxBatchSize) {
+        throw DomainValidationException("Batch must contain between 1 and ${config.maxBatchSize} tasks.")
     }
 
     val createdList = mutableListOf<Task>()
@@ -162,10 +170,10 @@ private suspend fun handleBatchIngestion(
 
     for (req in batchReq.tasks) {
         try {
-            val created = ingestSingleTask(queue, req, headerTrace, taskRepository)
+            val created = ingestSingleTask(queue, req, headerTrace, taskRepository, config, urlValidator)
             createdList.add(created)
         } catch (e: Exception) {
-            errorsList.add(BatchTaskError(req.name, e.message ?: "Falha na criação da task"))
+            errorsList.add(BatchTaskError(req.name, e.message ?: "Failed to create task."))
         }
     }
 
@@ -190,7 +198,9 @@ private fun ingestSingleTask(
     queue: Queue,
     req: CreateTaskRequest,
     incomingHeaderTraceparent: String?,
-    taskRepository: TaskRepository
+    taskRepository: TaskRepository,
+    config: VortexConfig,
+    urlValidator: TargetUrlValidator
 ): Task {
     val queueName = queue.name
     val now = System.currentTimeMillis()
@@ -198,19 +208,24 @@ private fun ingestSingleTask(
 
     if (!TASK_NAME_REGEX.matches(taskName)) {
         throw DomainValidationException(
-            "Nome de task inválido '$taskName'. Use apenas letras, números, '.', '-' ou '_' (máx 128 chars)."
+            "Invalid task name '$taskName'. Use only letters, numbers, '.', '-' or '_' (max 128 chars)."
         )
     }
-    if (req.httpRequest.url.isBlank() ||
-        (!req.httpRequest.url.startsWith("http://") && !req.httpRequest.url.startsWith("https://"))
-    ) {
-        throw DomainValidationException("httpRequest.url deve começar com http:// ou https://")
+
+    urlValidator.validate(req.httpRequest.url, "httpRequest.url")
+
+    val bodySize = req.httpRequest.body?.toByteArray(StandardCharsets.UTF_8)?.size ?: 0
+    if (bodySize > config.maxPayloadBytes) {
+        throw DomainValidationException(
+            "Task payload size ($bodySize bytes) exceeds maximum allowed (${config.maxPayloadBytes} bytes)."
+        )
     }
+
     if (req.dispatchDeadlineMs !in 100L..600_000L) {
-        throw DomainValidationException("dispatchDeadlineMs deve estar entre 100ms e 600000ms (10 min)")
+        throw DomainValidationException("dispatchDeadlineMs must be between 100ms and 600000ms (10 min).")
     }
     if (req.priority !in -100..100) {
-        throw DomainValidationException("priority deve estar entre -100 e 100")
+        throw DomainValidationException("priority must be between -100 and 100.")
     }
 
     val scheduleTimeMs = when {
@@ -250,7 +265,7 @@ private fun ingestSingleTask(
             queueName = queueName,
             taskName = taskName,
             traceId = traceId,
-            message = "Ingestão bloqueada por Tombstone (HTTP 409): '$taskName' já existe na fila '$queueName'."
+            message = "Ingestion blocked by Tombstone (HTTP 409): '$taskName' already exists in queue '$queueName'."
         )
         throw e
     }
@@ -261,7 +276,7 @@ private fun ingestSingleTask(
         queueName = queueName,
         taskName = taskName,
         traceId = traceId,
-        message = "Task '$taskName' (priority=${req.priority}) aceita na fila '$queueName'."
+        message = "Task '$taskName' (priority=${req.priority}) accepted into queue '$queueName'."
     )
 
     return created
@@ -285,7 +300,7 @@ private fun handleTaskAction(
         "replay" -> taskRepository.replayTask(queueName, taskName, now)
             ?: throw TaskNotFoundException(queueName, taskName)
 
-        else -> throw DomainValidationException("Ação desconhecida para task: ':$action'")
+        else -> throw DomainValidationException("Unknown task action: ':$action'.")
     }
 
     schedulerEngine.notifyWakeUp()

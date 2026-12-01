@@ -53,7 +53,9 @@ class TaskSchedulerEngine(
     private val httpTransport: TaskHttpTransport,
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val jitterRatio: Double = 0.05,
-    private val dispatcher: CoroutineDispatcher = Dispatchers.Default
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val retentionCompletedHours: Long = 168L,
+    private val retentionDlqHours: Long = 720L
 ) {
     private val logger = LoggerFactory.getLogger(TaskSchedulerEngine::class.java)
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -67,6 +69,9 @@ class TaskSchedulerEngine(
     @Volatile
     private var coordinatorJob: Job? = null
     private var lastMaintenanceAtMs: Long = 0L
+    private var lastRetentionPruneAtMs: Long = 0L
+
+    fun isAcceptingClaims(): Boolean = acceptingClaims && (coordinatorJob?.isActive == true)
 
     fun start() {
         acceptingClaims = true
@@ -163,11 +168,20 @@ class TaskSchedulerEngine(
         if (!acceptingClaims) return DEFAULT_IDLE_SLEEP_MS
         val now = clock()
 
-        // 1. Manutenção periódica: Lease Reaper + Limpeza de Tombstones expiradas
+        // 1. Periodic maintenance: Lease Reaper, expired Tombstones, and retention pruning
         recoverExpiredLeases(now)
         if (now - lastMaintenanceAtMs >= 10_000L) {
             taskRepository.cleanupExpiredTombstones(now)
             lastMaintenanceAtMs = now
+        }
+        if (now - lastRetentionPruneAtMs >= 60_000L && (retentionCompletedHours > 0L || retentionDlqHours > 0L)) {
+            val completedCutoff = retentionCompletedHours.takeIf { it > 0L }?.let { now - it * 3_600_000L }
+            val dlqCutoff = retentionDlqHours.takeIf { it > 0L }?.let { now - it * 3_600_000L }
+            val pruned = taskRepository.pruneCompletedTasks(completedCutoff, dlqCutoff)
+            if (pruned > 0) {
+                logger.info("Retention pruning removed {} expired terminal task(s).", pruned)
+            }
+            lastRetentionPruneAtMs = now
         }
 
         val queues = queueRepository.findAll()

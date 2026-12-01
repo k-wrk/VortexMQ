@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package com.vortexmq.engine
 
 import com.vortexmq.domain.model.HttpMethodType
@@ -5,6 +6,7 @@ import com.vortexmq.domain.model.Queue
 import com.vortexmq.domain.model.Task
 import com.vortexmq.domain.policy.HmacSigner
 import com.vortexmq.domain.policy.TraceContext
+import com.vortexmq.security.TargetUrlValidator
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.request.header
@@ -74,7 +76,8 @@ interface TaskHttpTransport {
  * Implementação real baseada no Ktor `HttpClient`.
  */
 class KtorHttpTaskExecutor(
-    private val httpClient: HttpClient
+    private val httpClient: HttpClient,
+    private val urlValidator: TargetUrlValidator? = null
 ) : TaskHttpTransport {
 
     private val logger = LoggerFactory.getLogger(KtorHttpTaskExecutor::class.java)
@@ -99,6 +102,7 @@ class KtorHttpTaskExecutor(
         val traceId = TraceContext.extractTraceId(attemptTraceparent)
 
         return try {
+            urlValidator?.validate(task.httpRequest.url, "httpRequest.url")
             withTimeout(task.dispatchDeadlineMs) {
                 val response = httpClient.request(task.httpRequest.url) {
                     method = when (task.httpRequest.method) {
@@ -241,6 +245,7 @@ class KtorHttpTaskExecutor(
                 timestampMs = now
             )
             val bodyJson = json.encodeToString(payload)
+            urlValidator?.validate(webhookUrl, "deadLetterConfig.webhookUrl")
             withTimeout(10_000L) {
                 httpClient.request(webhookUrl) {
                     method = HttpMethod.Post

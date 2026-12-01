@@ -1,53 +1,53 @@
-# ADR-001: Arquitetura Hexagonal (Ports & Adapters), Orquestração Push vs. Pull e Lei de Little
+# ADR-001: Hexagonal Architecture (Ports & Adapters), Push vs. Pull Orchestration & Little's Law
 
-- **Status:** Aceito e Implementado
-- **Contexto:** Desenho estrutural do VortexMQ e modelo de controle de tráfego entre filas e workers HTTP.
-
----
-
-## 1. Contexto e Problema
-
-Sistemas de mensageria assíncrona dividem-se em duas famílias arquiteturais:
-1. **Modelo Pull (ex: Apache Kafka, AWS SQS, RabbitMQ básico):** O broker armazena as mensagens passivamente e os *consumidores* fazem polling na velocidade que desejam. O controle de concorrência e retentativas fica espalhado no código de cada consumidor.
-2. **Modelo Push Orquestrado (ex: GCP Cloud Tasks):** Os microsserviços apenas expõem endpoints HTTP comuns (webhooks/workers), e o **orquestrador central** assume a responsabilidade de agendar, controlar a taxa de disparo, limitar conexões simultâneas, gerenciar timeouts e executar retentativas com *exponential backoff*.
-
-### O Risco do Modelo Push
-Se o orquestrador Push disparar requisições HTTP na mesma velocidade em que os produtores enfileiram tasks (por exemplo, um pico de 2.000 tasks em 1 segundo), ele causará uma **negação de serviço (DDoS interna)** contra o worker de destino, esgotando threads, conexões de banco de dados ou limites de APIs de terceiros.
+- **Status:** Accepted and Implemented
+- **Context:** Structural design of VortexMQ and the traffic-control model between queues and HTTP workers.
 
 ---
 
-## 2. Decisão Arquitetural
+## 1. Context and Problem
 
-### 2.1. Controle de Fluxo Duplo Baseado na Lei de Little ($L = \lambda \times W$)
+Asynchronous messaging systems fall into two architectural families:
+1. **Pull Model (e.g., Apache Kafka, AWS SQS, basic RabbitMQ):** The broker passively stores messages and *consumers* poll at their own pace. Concurrency control and retry logic end up scattered across each consumer's codebase.
+2. **Orchestrated Push Model (e.g., GCP Cloud Tasks):** Microservices simply expose standard HTTP endpoints (webhooks/workers), while the **central orchestrator** takes responsibility for scheduling, controlling dispatch rate, limiting concurrent connections, managing timeouts, and executing retries with *exponential backoff*.
 
-Na Teoria das Filas, a **Lei de Little** estabelece que o número médio de requisições simultâneas em um sistema ($L$) é igual à taxa de chegada ($\lambda$) multiplicada pelo tempo médio que cada requisição leva para ser processada ($W$):
+### The Risk of the Push Model
+If a Push orchestrator fires HTTP requests as fast as producers enqueue tasks (for example, a burst of 2,000 tasks in 1 second), it causes an **internal denial-of-service (DDoS)** against the target worker, exhausting threads, database connections, or third-party API quotas.
+
+---
+
+## 2. Architectural Decision
+
+### 2.1. Dual Flow Control Based on Little's Law ($L = \lambda \times W$)
+
+In Queueing Theory, **Little's Law** states that the average number of concurrent requests in a system ($L$) equals the arrival rate ($\lambda$) multiplied by the average time each request takes to complete ($W$):
 
 $$L = \lambda \times W$$
 
-Se controlarmos apenas a taxa $\lambda$ (`maxDispatchesPerSecond`), ainda estamos vulneráveis a degradações de latência ($W$):
-- **Cenário Normal:** $\lambda = 10\text{ req/s}$ e o worker responde em $W = 0{,}1\text{s}$ → temos apenas $L = 10 \times 0{,}1 = 1$ requisição em voo por vez.
-- **Cenário de Degradação:** O banco do worker fica lento e $W$ sobe para $8\text{s}$. Mantendo $\lambda = 10\text{ req/s}$, o número de requisições abertas simultaneamente salta para $L = 10 \times 8 = 80$, derrubando o worker!
+If we only control the rate $\lambda$ (`maxDispatchesPerSecond`), we remain vulnerable to latency degradation ($W$):
+- **Normal Scenario:** $\lambda = 10\text{ req/s}$ and the worker responds in $W = 0.1\text{s}$ → we only have $L = 10 \times 0.1 = 1$ in-flight request at a time.
+- **Degraded Scenario:** The worker's database slows down and $W$ rises to $8\text{s}$. Keeping $\lambda = 10\text{ req/s}$, the number of simultaneous open requests jumps to $L = 10 \times 8 = 80$, knocking the worker offline!
 
-Por isso, decidimos implementar **dois controles ortogonais por fila** no [`TaskSchedulerEngine`](../src/main/kotlin/com/vortexmq/engine/TaskSchedulerEngine.kt):
-1. **Controle de Vazão ($\lambda$) via [`TokenBucket`](../src/main/kotlin/com/vortexmq/engine/TokenBucket.kt) Contínuo (Lazy Refill):**
-   - Limita quantos disparos por segundo podem iniciar (`maxDispatchesPerSecond`), permitindo absorver pequenos picos até a capacidade do balde (`maxBurstSize`).
-   - Implementado sem threads de background: o saldo de tokens é calculado matematicamente no instante da consulta a partir de `(nowMs - lastRefillTimeMs) * ratePerSecond`.
-2. **Controle de Concorrência ($L$) via Semáforo Atômico (`inFlightCount` vs. `maxConcurrentDispatches`):**
-   - Limita quantas requisições HTTP podem estar abertas simultaneamente aguardando resposta do worker.
-   - Se `inFlightCount >= maxConcurrentDispatches`, o Dispatcher **para de retirar novas tasks daquela fila** até que uma requisição em andamento termine — gerando **Backpressure automático** sempre que $W$ aumenta.
+Therefore, we implemented **two orthogonal per-queue controls** in [`TaskSchedulerEngine`](../src/main/kotlin/com/vortexmq/engine/TaskSchedulerEngine.kt):
+1. **Throughput Control ($\lambda$) via Continuous [`TokenBucket`](../src/main/kotlin/com/vortexmq/engine/TokenBucket.kt) (Lazy Refill):**
+   - Caps how many dispatches per second can start (`maxDispatchesPerSecond`), while absorbing short spikes up to bucket capacity (`maxBurstSize`).
+   - Implemented with zero background threads: available tokens are computed mathematically on demand from `(nowMs - lastRefillTimeMs) * ratePerSecond`.
+2. **Concurrency Control ($L$) via Atomic Semaphore (`inFlightCount` vs. `maxConcurrentDispatches`):**
+   - Caps how many HTTP requests may be open simultaneously waiting for worker responses.
+   - If `inFlightCount >= maxConcurrentDispatches`, the Dispatcher **stops claiming new tasks from that queue** until an in-flight request completes — creating **automatic backpressure** whenever $W$ increases.
 
-### 2.2. Separação em Arquitetura Hexagonal (Ports & Adapters)
+### 2.2. Strict Hexagonal Architecture (Ports & Adapters)
 
-Para que o motor concorrente e as fórmulas matemáticas pudessem ser testados de forma 100% determinística (com relógio virtual e sem subir servidor HTTP ou banco real quando necessário), dividimos o sistema em 4 anéis estritos:
+To keep the concurrent engine and mathematical policies 100% deterministically testable (with a virtual clock and without spinning up an HTTP server or real database when unnecessary), we divided the system into 4 strict rings:
 
 ```mermaid
 flowchart LR
-    subgraph Inbound["Inbound Adapters (Ktor)"]
+    subgraph Inbound["Inbound Adapters (Ktor 3)"]
         REST["QueueRoutes / TaskRoutes"]
         UI["Control Plane Web UI"]
     end
 
-    subgraph Core["Núcleo da Aplicação"]
+    subgraph Core["Application Core"]
         Engine["Engine (Coroutines)\nTaskSchedulerEngine\nTokenBucket\nQueueCircuitBreaker"]
         Domain["Domain & Policies\nQueue / Task / TaskAttempt\nBackoffCalculator\nRetryPolicyEvaluator\nHmacSigner / TraceContext"]
         Ports["Outbound Ports\nQueueRepository\nTaskRepository\nTaskHttpTransport"]
@@ -62,16 +62,16 @@ flowchart LR
     UI --> REST
     Engine --> Domain
     Engine --> Ports
-    SQLite -.->|Implementa| Ports
-    Http -.->|Implementa| Ports
+    SQLite -.->|Implements| Ports
+    Http -.->|Implements| Ports
 ```
 
 ---
 
-## 3. Consequências
+## 3. Consequences
 
-- **Positivas:**
-  - As políticas de domínio ([`BackoffCalculator`](../src/main/kotlin/com/vortexmq/domain/policy/BackoffCalculator.kt), [`RetryPolicyEvaluator`](../src/main/kotlin/com/vortexmq/domain/policy/RetryPolicyEvaluator.kt), [`HmacSigner`](../src/main/kotlin/com/vortexmq/domain/policy/HmacSigner.kt)) são funções puras sem efeitos colaterais, testáveis em milissegundos.
-  - Trocar o SQLite por PostgreSQL no futuro exige apenas criar uma classe `PostgresTaskRepository` implementando [`TaskRepository`](../src/main/kotlin/com/vortexmq/port/TaskRepository.kt), sem alterar uma única linha do motor de execução ou das rotas Ktor.
+- **Positive:**
+  - Domain policies ([`BackoffCalculator`](../src/main/kotlin/com/vortexmq/domain/policy/BackoffCalculator.kt), [`RetryPolicyEvaluator`](../src/main/kotlin/com/vortexmq/domain/policy/RetryPolicyEvaluator.kt), [`HmacSigner`](../src/main/kotlin/com/vortexmq/domain/policy/HmacSigner.kt)) are pure, side-effect-free functions testable in milliseconds.
+  - Replacing SQLite with PostgreSQL in the future only requires implementing `PostgresTaskRepository` against [`TaskRepository`](../src/main/kotlin/com/vortexmq/port/TaskRepository.kt), without changing a single line of the scheduling engine or Ktor routes.
 - **Trade-offs:**
-  - Exige mapeamento explícito entre modelos de domínio, tabelas do Exposed e DTOs da API REST.
+  - Requires explicit mapping between domain models, Exposed tables, and REST API DTOs.
