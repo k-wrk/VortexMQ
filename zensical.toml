@@ -1,0 +1,105 @@
+[project]
+site_name = "VortexMQ Documentation"
+site_url = "https://k-wrk.github.io/vortexmq/"
+site_description = "Documentação técnica e arquitetural do VortexMQ — Orquestrador de Filas HTTP Push inspirado no GCP Cloud Tasks em Kotlin, Ktor, Coroutines e SQLite WAL."
+site_author = "k-wrk"
+repo_url = "https://github.com/k-wrk/vortexmq"
+repo_name = "k-wrk/vortexmq"
+edit_uri = "edit/main/docs/"
+docs_dir = "docs"
+site_dir = "site"
+
+nav = [
+  { "Início" = "index.md" },
+  { "Arquitetura & ADRs" = [
+    { "Visão Geral da Arquitetura" = "ARCHITECTURE.md" },
+    { "ADR-001: Hexagonal & Lei de Little" = "ADR-001-hexagonal-and-push-orchestration.md" },
+    { "ADR-002: At-Least-Once, Tombstones & Lease Reaper" = "ADR-002-at-least-once-tombstones-and-leases.md" },
+    { "ADR-003: Backoff 2 Fases, Circuit Breaker & DLQ" = "ADR-003-resilience-backoff-and-circuit-breaker.md" },
+    { "ADR-004: Scheduler Reativo & SQLite WAL" = "ADR-004-reactive-scheduler-and-sqlite-wal.md" },
+    { "ADR-005: HMAC-SHA256 & W3C Tracing" = "ADR-005-zero-trust-hmac-and-distributed-tracing.md" },
+    { "ADR-006: Retry-After, Prioridade & Graceful Drain" = "ADR-006-cooperative-backpressure-priority-and-graceful-drain.md" },
+  ]},
+  { "API REST & SSE" = "api-reference.md" },
+  { "Dashboard & Chaos Lab" = "dashboard-guide.md" },
+  { "Operação & Testes" = "operations-and-testing.md" },
+]
+
+[project.theme]
+language = "pt-BR"
+features = [
+  "announce.dismiss",
+  "content.code.annotate",
+  "content.code.copy",
+  "content.code.select",
+  "content.tabs.link",
+  "content.tooltips",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.instant.prefetch",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.tabs",
+  "navigation.tabs.sticky",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+]
+
+[project.theme.icon]
+logo = "lucide/layers"
+
+[project.theme.font]
+text = "Plus Jakarta Sans"
+code = "JetBrains Mono"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "green"
+accent = "teal"
+toggle.icon = "lucide/sun"
+toggle.name = "Alternar para modo escuro"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "green"
+accent = "teal"
+toggle.icon = "lucide/moon"
+toggle.name = "Alternar para modo claro"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/k-wrk/vortexmq"
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+toc.permalink = true
+pymdownx.arithmatex.generic = true
+pymdownx.betterem = {}
+pymdownx.caret = {}
+pymdownx.details = {}
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.magiclink = {}
+pymdownx.mark = {}
+pymdownx.smartsymbols = {}
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tabbed.alternate_style = true
+pymdownx.tabbed.combine_header_slug = true
+pymdownx.tasklist.custom_checkbox = true
+pymdownx.tilde = {}

@@ -212,3 +212,7 @@ build/
 *.db
 *.db-wal
 *.db-shm
+
+# Zensical Static Site Build Output
+site/
+.cache/

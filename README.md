@@ -52,13 +52,19 @@ Toda a fundamentação teórica, diagramas e decisões arquiteturais estão docu
 ./gradlew test
 ```
 
-### 2. Iniciar o Servidor Ktor + Dashboard Web
+### 2. Iniciar o Servidor Ktor + Dashboard Web (6 Telas)
 ```bash
 ./gradlew run
 ```
 O servidor iniciará por padrão em `http://localhost:8080`:
-- **Dashboard & Laboratório Arquitetural:** `http://localhost:8080/`
+- **Dashboard & Chaos Studio (6 Telas):** `http://localhost:8080/`
 - **Métricas Prometheus:** `http://localhost:8080/metrics`
 - **Métricas JSON:** `http://localhost:8080/api/v1/metrics`
 - **Stream SSE em Tempo Real:** `http://localhost:8080/api/v1/events/stream`
 - **Health Check:** `http://localhost:8080/api/v1/health`
+
+### 3. Visualizar a Documentação Interativa (Zensical)
+```bash
+uvx zensical serve
+```
+*(Ou `uvx zensical build` para gerar o site estático em `site/` — também publicado automaticamente via GitHub Actions em `.github/workflows/docs.yml`.)*
