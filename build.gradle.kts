@@ -1,6 +1,6 @@
 val ktorVersion = "3.1.3"
 val kotlinVersion = "2.1.21"
-val exposedVersion = "0.61.0"
+val exposedVersion = "1.6.1"
 val logbackVersion = "1.5.18"
 val sqliteVersion = "3.49.1.0"
 val hikariVersion = "6.3.0"
