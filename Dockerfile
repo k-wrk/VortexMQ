@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Stage 1: Build Fat JAR
-FROM eclipse-temurin:21-jdk-alpine AS builder
+FROM eclipse-temurin:25-jdk-alpine AS builder
 WORKDIR /build
 
 COPY gradlew settings.gradle.kts build.gradle.kts ./
@@ -12,7 +12,7 @@ COPY src ./src
 RUN ./gradlew buildFatJar --no-daemon
 
 # Stage 2: Minimal Non-Root Runtime
-FROM eclipse-temurin:21-jre-alpine AS runtime
+FROM eclipse-temurin:25-jre-alpine AS runtime
 
 LABEL org.opencontainers.image.title="VortexMQ" \
       org.opencontainers.image.description="Self-hosted HTTP Push Task Queue Orchestrator (GCP Cloud Tasks inspired)" \
