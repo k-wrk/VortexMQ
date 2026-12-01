@@ -3,7 +3,7 @@ val kotlinVersion = "2.1.21"
 val exposedVersion = "0.61.0"
 val logbackVersion = "1.5.18"
 val sqliteVersion = "3.49.1.0"
-val hikariVersion = "6.3.0"
+val hikariVersion = "7.1.0"
 val coroutinesVersion = "1.10.2"
 val flywayVersion = "11.8.2"
 
