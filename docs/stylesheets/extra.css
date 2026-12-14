@@ -1,0 +1,311 @@
+/* ==========================================================================
+   VortexMQ — k-wrk Light-First Editorial Theme for Zensical
+   Monochromatic Ruby / Bordeaux palette (#be123c / #fb7185)
+   ========================================================================== */
+
+:root {
+  --vmq-accent: #be123c;
+  --vmq-accent-hover: #9f1239;
+  --vmq-accent-soft: #fff1f2;
+  --vmq-accent-border: rgba(190, 18, 60, 0.22);
+  --vmq-radius: 10px;
+}
+
+/* Light Mode (Default — Editorial Ruby / Bordeaux) */
+[data-md-color-scheme="default"] {
+  --md-default-bg-color: #ffffff;
+  --md-default-fg-color: #0f172a;
+  --md-default-fg-color--light: #475569;
+  --md-primary-fg-color: #ffffff;
+  --md-primary-bg-color: #0f172a;
+  --md-accent-fg-color: #be123c;
+  --md-typeset-a-color: #be123c;
+  --md-code-bg-color: #f8fafc;
+  --md-code-fg-color: #0f172a;
+  --vmq-surface: #f8fafc;
+  --vmq-card-bg: #ffffff;
+  --vmq-card-border: #e2e8f0;
+  --vmq-card-border-hover: #be123c;
+  --vmq-ink: #0f172a;
+  --vmq-muted: #475569;
+  --vmq-code-bg: #14070c;
+  --vmq-code-fg: #fdf2f4;
+  --vmq-code-border: #3d1022;
+}
+
+/* Dark Mode (Refined deep bordeaux slate, zero harsh neon) */
+[data-md-color-scheme="slate"] {
+  --md-default-bg-color: #0e080a;
+  --md-default-bg-color--light: #170e12;
+  --md-default-fg-color: #fdf2f4;
+  --md-default-fg-color--light: #b89ea6;
+  --md-primary-fg-color: #140b0e;
+  --md-accent-fg-color: #fb7185;
+  --md-typeset-a-color: #fb7185;
+  --md-code-bg-color: #170e12;
+  --vmq-accent: #fb7185;
+  --vmq-accent-hover: #fda4af;
+  --vmq-accent-soft: rgba(251, 113, 133, 0.14);
+  --vmq-accent-border: rgba(251, 113, 133, 0.28);
+  --vmq-surface: #170e12;
+  --vmq-card-bg: #170e12;
+  --vmq-card-border: rgba(255, 228, 235, 0.08);
+  --vmq-card-border-hover: rgba(251, 113, 133, 0.45);
+  --vmq-ink: #fdf2f4;
+  --vmq-muted: #b89ea6;
+  --vmq-code-bg: #170e12;
+  --vmq-code-fg: #fdf2f4;
+  --vmq-code-border: rgba(255, 228, 235, 0.10);
+}
+
+/* Clean header & tabs with larger logo (exact k-wrk Keshier/Konvey/Orbita standard) */
+.md-header {
+  box-shadow: none !important;
+  border-bottom: none !important;
+  padding: 0.25rem 0;
+}
+
+.md-header__source {
+  display: none !important;
+}
+
+.md-header__button.md-logo {
+  padding: 0;
+  margin-right: 0.4rem;
+}
+
+.md-header__button.md-logo img,
+.md-header__button.md-logo svg {
+  height: 2.95rem !important;
+  width: 2.95rem !important;
+}
+
+.md-header__title {
+  font-size: 1.4rem !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.015em;
+}
+
+.md-tabs {
+  box-shadow: none !important;
+  border-top: none !important;
+  border-bottom: 1px solid var(--vmq-card-border) !important;
+}
+
+.md-tabs__link {
+  font-weight: 500;
+  opacity: 0.78;
+}
+
+.md-tabs__link--active,
+.md-tabs__link:hover {
+  opacity: 1;
+  color: var(--vmq-accent) !important;
+}
+
+/* Sidebar polish */
+.md-nav__link--active {
+  font-weight: 600;
+  color: var(--vmq-accent) !important;
+}
+
+/* ==========================================================================
+   2-Column Editorial Hero (k-wrk family pattern)
+   ========================================================================== */
+.vmq-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 2.75rem;
+  align-items: center;
+  padding: 2.25rem 0 2.75rem;
+  border-bottom: 1px solid var(--vmq-card-border);
+  margin-bottom: 2.25rem;
+}
+
+.vmq-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--vmq-accent);
+  margin-bottom: 0.7rem;
+}
+
+.vmq-hero h1 {
+  font-size: clamp(2rem, 3.6vw, 2.85rem);
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--vmq-ink);
+  margin: 0 0 0.9rem !important;
+}
+
+.vmq-hero-lead {
+  font-size: 1.02rem;
+  line-height: 1.65;
+  color: var(--vmq-muted);
+  margin: 0 0 1.4rem;
+}
+
+.vmq-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1.1rem;
+}
+
+.vmq-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.65rem 1.25rem;
+  border-radius: 0.55rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none !important;
+  transition: transform 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.vmq-btn-primary {
+  background-color: #be123c;
+  color: #ffffff !important;
+  border: 1px solid #be123c;
+}
+
+.vmq-btn-primary:hover {
+  background-color: #9f1239;
+  border-color: #9f1239;
+  transform: translateY(-1px);
+}
+
+.vmq-btn-secondary {
+  background-color: var(--vmq-card-bg);
+  color: var(--vmq-ink) !important;
+  border: 1px solid var(--vmq-card-border);
+}
+
+.vmq-btn-secondary:hover {
+  border-color: var(--vmq-accent);
+  color: var(--vmq-accent) !important;
+  transform: translateY(-1px);
+}
+
+.vmq-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  font-size: 0.78rem;
+  color: var(--vmq-muted);
+}
+
+/* Hero Code Shell */
+.vmq-code-shell {
+  border-radius: var(--vmq-radius);
+  overflow: hidden;
+  border: 1px solid var(--vmq-code-border);
+  background-color: var(--vmq-code-bg);
+  box-shadow: 0 18px 42px rgba(24, 8, 14, 0.16);
+}
+
+.vmq-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.55rem 0.95rem;
+  background-color: #210b14;
+  border-bottom: 1px solid var(--vmq-code-border);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.72rem;
+  color: #fda4af;
+}
+
+.vmq-code-shell pre {
+  margin: 0 !important;
+  background: transparent !important;
+}
+
+.vmq-code-shell pre > code {
+  background: transparent !important;
+  color: var(--vmq-code-fg) !important;
+  border-radius: 0 !important;
+  padding: 1rem 1.1rem !important;
+  font-size: 0.78rem;
+  line-height: 1.55;
+}
+
+.vmq-code-shell .md-clipboard,
+.vmq-code-shell .md-code__nav,
+.vmq-code-shell .md-code__button,
+.vmq-code-shell button {
+  display: none !important;
+}
+
+/* 3-Column Feature Grid */
+.vmq-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.1rem;
+  margin: 1.25rem 0 2.5rem;
+}
+
+.vmq-card {
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem 1.35rem;
+  border-radius: var(--vmq-radius);
+  background: var(--vmq-card-bg);
+  border: 1px solid var(--vmq-card-border);
+  transition: border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+.vmq-card:hover {
+  border-color: var(--vmq-card-border-hover);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(190, 18, 60, 0.08);
+}
+
+.vmq-card h3 {
+  margin: 0 0 0.45rem !important;
+  font-size: 1.02rem !important;
+  font-weight: 700 !important;
+  color: var(--vmq-ink);
+}
+
+.vmq-card p {
+  margin: 0 !important;
+  font-size: 0.86rem;
+  line-height: 1.55;
+  color: var(--vmq-muted);
+}
+
+/* Diagrams & Global code blocks */
+.md-typeset img[src$=".svg"] {
+  border-radius: 0.85rem;
+  max-width: 100%;
+  height: auto;
+}
+
+.md-typeset pre > code {
+  border-radius: 0.6rem;
+}
+
+/* Responsive */
+@media (max-width: 960px) {
+  .vmq-hero {
+    grid-template-columns: 1fr;
+    gap: 1.75rem;
+    padding: 1.5rem 0 2rem;
+  }
+  .vmq-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .vmq-grid {
+    grid-template-columns: 1fr;
+  }
+}

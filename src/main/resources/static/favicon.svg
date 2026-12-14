@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Slender 3D Irregular Faceted Octahedron: Monochromatic Ruby -> Deep Bordeaux -->
+  <polygon points="32.0,5.58 24.41,17.73 26.06,26.83" fill="#fb7185" stroke="#fb7185" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="32.0,5.58 26.06,26.83 32.0,17.97" fill="#f43f5e" stroke="#f43f5e" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="24.41,17.73 15.5,32.0 24.41,35.34 26.06,26.83" fill="#e11d48" stroke="#e11d48" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="32.0,17.97 26.06,26.83 32.0,38.18" fill="#cf1742" stroke="#cf1742" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="26.06,26.83 24.41,35.34 32.0,38.18" fill="#be123c" stroke="#be123c" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="32.0,5.58 32.0,17.97 35.96,25.61" fill="#e11d48" stroke="#e11d48" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="32.0,5.58 35.96,25.61 41.24,20.38" fill="#be123c" stroke="#be123c" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="32.0,17.97 32.0,38.18 35.96,25.61" fill="#b01138" stroke="#b01138" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="35.96,25.61 32.0,38.18 38.93,35.58" fill="#9f1239" stroke="#9f1239" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="35.96,25.61 38.93,35.58 48.5,32.0 41.24,20.38" fill="#881337" stroke="#881337" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="15.5,32.0 24.41,35.34 26.72,42.68" fill="#be123c" stroke="#be123c" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="24.41,35.34 32.0,38.18 26.72,42.68" fill="#a61139" stroke="#a61139" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="15.5,32.0 26.72,42.68 22.76,43.62" fill="#941236" stroke="#941236" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="32.0,38.18 32.0,49.92 26.72,42.68" fill="#821132" stroke="#821132" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="22.76,43.62 26.72,42.68 32.0,58.42" fill="#720f2c" stroke="#720f2c" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="26.72,42.68 32.0,49.92 32.0,58.42" fill="#630d27" stroke="#630d27" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="32.0,38.18 38.93,35.58 37.61,43.37" fill="#7a1030" stroke="#7a1030" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="38.93,35.58 48.5,32.0 37.61,43.37" fill="#690e2a" stroke="#690e2a" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="32.0,38.18 37.61,43.37 32.0,49.92" fill="#5e0d26" stroke="#5e0d26" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="48.5,32.0 42.56,41.51 37.61,43.37" fill="#520b21" stroke="#520b21" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="37.61,43.37 42.56,41.51 32.0,58.42" fill="#47091d" stroke="#47091d" stroke-width="0.35" stroke-linejoin="round"/>
+  <polygon points="32.0,49.92 37.61,43.37 32.0,58.42" fill="#3d0819" stroke="#3d0819" stroke-width="0.35" stroke-linejoin="round"/>
+</svg>

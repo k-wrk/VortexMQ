@@ -1,0 +1,10 @@
+{
+  "superadmin": {
+    "email": "admin@vortexmq.local",
+    "password": "change-me-strong-password"
+  },
+  "dashboard": {
+    "enabled": true,
+    "sessionTtlMinutes": 480
+  }
+}
