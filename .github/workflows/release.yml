@@ -40,6 +40,12 @@ jobs:
           ./gradlew check buildFatJar --no-daemon
           cd build/libs && sha256sum vortexmq-*-all.jar > SHA256SUMS.txt
 
+      - name: Stage runtime image context
+        run: |
+          mkdir -p release-image
+          cp build/libs/vortexmq-*-all.jar release-image/vortexmq.jar
+          cp Dockerfile.release release-image/Dockerfile
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
@@ -66,7 +72,8 @@ jobs:
       - name: Build and push multi-arch Docker image
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: release-image
+          file: release-image/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

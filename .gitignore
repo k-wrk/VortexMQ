@@ -219,3 +219,6 @@ site/
 
 # Generated Control Plane UI bundle (built from ui/ via `just ui-build`)
 src/main/resources/static/
+
+# Staged runtime image context used by the release workflow
+release-image/

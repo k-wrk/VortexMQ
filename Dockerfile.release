@@ -1,0 +1,36 @@
+# syntax=docker/dockerfile:1
+
+# Runtime-only image used by the release workflow.
+# The fat JAR (already containing the built Control Plane UI) is built once on the runner
+# and staged next to this Dockerfile, so multi-arch builds never run Gradle or npm under QEMU.
+FROM eclipse-temurin:21-jre-alpine AS runtime
+
+LABEL org.opencontainers.image.title="VortexMQ" \
+      org.opencontainers.image.description="Self-hosted HTTP Push Task Queue Orchestrator (GCP Cloud Tasks inspired)" \
+      org.opencontainers.image.source="https://github.com/k-wrk/VortexMQ" \
+      org.opencontainers.image.licenses="Apache-2.0"
+
+RUN apk add --no-cache curl \
+    && addgroup -S vortexmq \
+    && adduser -S -G vortexmq vortexmq \
+    && mkdir -p /app /data \
+    && chown -R vortexmq:vortexmq /app /data
+
+WORKDIR /app
+COPY --chown=vortexmq:vortexmq vortexmq.jar /app/vortexmq.jar
+
+USER vortexmq
+
+ENV PORT=8080 \
+    VORTEXMQ_HOST=0.0.0.0 \
+    VORTEXMQ_MODE=production \
+    VORTEXMQ_DB_URL=jdbc:sqlite:/data/vortexmq.db \
+    JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:+UseG1GC"
+
+VOLUME ["/data"]
+EXPOSE 8080
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:${PORT}/api/v1/health/live || exit 1
+
+ENTRYPOINT ["sh", "-c", "exec java ${JAVA_OPTS} -jar /app/vortexmq.jar"]
