@@ -15,7 +15,7 @@ VortexMQ is structured as a **Hexagonal (Ports & Adapters)** Kotlin + Ktor monol
 | **Engine** | `com.vortexmq.engine` | Event-driven `TaskSchedulerEngine`, `TokenBucket`, `QueueCircuitBreaker`, `KtorHttpTaskExecutor`, `VortexEventHub` (SSE), `VortexMetricsRegistry`. |
 | **Persistence** | `com.vortexmq.infrastructure.persistence` | SQLite WAL + HikariCP + Flyway migrations (`V1`, `V2`) + JetBrains Exposed repositories. |
 | **Security** | `com.vortexmq.security` | `VortexApiKeyAuth` (Superadmin cookie + static & managed `vmq_live_*` API keys), `TargetUrlValidator` (SSRF guard). |
-| **API & UI** | `com.vortexmq.api.routes` & `static/` | Ktor REST endpoints (`/api/v1/*`), OpenAPI 3 (`/openapi.json`, `/docs`), and embedded Ruby/Bordeaux Control Plane. |
+| **API & UI** | `com.vortexmq.api.routes`, `ui/` & `static/` | Ktor REST endpoints (`/api/v1/*`), OpenAPI 3 (`/openapi.json`, `/docs`), and the embedded Vue 3 + Vite Ruby/Bordeaux Control Plane (`ui/` built into `src/main/resources/static/`). See [Control Plane Guide](dashboard-guide.md). |
 
 ---
 

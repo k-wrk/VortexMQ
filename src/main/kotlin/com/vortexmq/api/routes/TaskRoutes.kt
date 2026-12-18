@@ -4,7 +4,10 @@ package com.vortexmq.api.routes
 import com.vortexmq.api.dto.BatchCreateTasksRequest
 import com.vortexmq.api.dto.BatchCreateTasksResponse
 import com.vortexmq.api.dto.BatchTaskError
+import com.vortexmq.api.dto.BulkOperationResponse
 import com.vortexmq.api.dto.CreateTaskRequest
+import com.vortexmq.api.dto.FailureGroupResponse
+import com.vortexmq.api.dto.ReplayBatchRequest
 import com.vortexmq.api.dto.TaskDetailResponse
 import com.vortexmq.config.VortexConfig
 import com.vortexmq.domain.model.DomainValidationException
@@ -51,6 +54,47 @@ fun Route.taskRoutes(
         call.respond(HttpStatusCode.OK, attempts)
     }
 
+    // Grouped failures across all queues, for the Failures screen
+    get("/api/v1/failures") {
+        val groups = mutableListOf<FailureGroupResponse>()
+        for (queue in queueRepository.findAll()) {
+            val deadTasks = taskRepository.findByQueue(queue.name, TaskState.DEAD_LETTER, 500)
+            if (deadTasks.isEmpty()) continue
+            val grouped = deadTasks.groupBy { task ->
+                val status = task.lastStatusCode
+                val errorLabel = if (status != null) {
+                    "HTTP $status"
+                } else {
+                    task.lastErrorMessage
+                        ?.lineSequence()
+                        ?.firstOrNull()
+                        ?.trim()
+                        ?.take(80)
+                        ?.ifBlank { "Unknown error" }
+                        ?: "Unknown error"
+                }
+                Triple(task.httpRequest.method.name, task.httpRequest.url, errorLabel)
+            }
+            grouped.forEach { (key, tasks) ->
+                val lastSeen = tasks.maxOf { it.completedAtMs ?: it.lastAttemptAtMs ?: it.createdAtMs }
+                groups.add(
+                    FailureGroupResponse(
+                        queueName = queue.name,
+                        method = key.first,
+                        url = key.second,
+                        errorLabel = key.third,
+                        lastSeenAtMs = lastSeen,
+                        tasks = tasks.sortedByDescending { it.completedAtMs ?: it.lastAttemptAtMs ?: it.createdAtMs }
+                    )
+                )
+            }
+        }
+        val sorted = groups.sortedWith(
+            compareByDescending<FailureGroupResponse> { it.tasks.size }.thenByDescending { it.lastSeenAtMs }
+        )
+        call.respond(HttpStatusCode.OK, sorted)
+    }
+
     route("/api/v1/queues/{queueName}/tasks") {
         // List tasks in a queue with optional state filter
         get {
@@ -93,6 +137,28 @@ fun Route.taskRoutes(
         // Batch ingestion: POST /api/v1/queues/{queueName}/tasks/batch
         post("/batch") {
             handleBatchIngestion(call, queueRepository, taskRepository, schedulerEngine, config, urlValidator)
+        }
+
+        // Bulk replay of a selected set of failed tasks
+        post("/replay-batch") {
+            val queueName = call.parameters["queueName"]!!
+            queueRepository.findByName(queueName) ?: throw QueueNotFoundException(queueName)
+            val req = call.receive<ReplayBatchRequest>()
+            val now = System.currentTimeMillis()
+            var replayed = 0
+            for (taskName in req.taskNames.distinct()) {
+                val updated = runCatching { taskRepository.replayTask(queueName, taskName, now) }.getOrNull()
+                if (updated != null) replayed++
+            }
+            schedulerEngine.notifyWakeUp()
+            call.respond(
+                HttpStatusCode.OK,
+                BulkOperationResponse(
+                    queueName = queueName,
+                    affectedCount = replayed,
+                    message = "Re-enqueued $replayed failed task(s) for retry in queue '$queueName'."
+                )
+            )
         }
 
         // GCP Cloud Tasks-style actions (:run, :replay)

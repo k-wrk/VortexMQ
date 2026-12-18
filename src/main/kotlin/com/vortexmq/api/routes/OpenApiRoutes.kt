@@ -127,6 +127,21 @@ private val OPENAPI_SPEC_JSON = """
     "/api/v1/queues/{queueName}/tasks/batch": {
       "post": { "tags": ["Tasks"], "summary": "Batch enqueue up to 500 tasks", "parameters": [{ "name": "queueName", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "201": { "description": "Batch processed" } } }
     },
+    "/api/v1/queues/{queueName}/tasks/replay-batch": {
+      "post": { "tags": ["Tasks"], "summary": "Replay a selected batch of failed tasks", "parameters": [{ "name": "queueName", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Replay processed" } } }
+    },
+    "/api/v1/failures": {
+      "get": { "tags": ["Observability"], "summary": "Grouped dead-letter tasks across all queues", "responses": { "200": { "description": "Failure groups" } } }
+    },
+    "/api/v1/attempts/recent": {
+      "get": { "tags": ["Observability"], "summary": "Recent dispatch attempts across all queues", "parameters": [{ "name": "limit", "in": "query", "required": false, "schema": { "type": "integer" } }], "responses": { "200": { "description": "Attempts list" } } }
+    },
+    "/api/v1/metrics": {
+      "get": { "tags": ["Observability"], "summary": "Aggregated operational metrics snapshot", "responses": { "200": { "description": "Metrics snapshot" } } }
+    },
+    "/api/v1/metrics/timeseries": {
+      "get": { "tags": ["Observability"], "summary": "Per-minute metric buckets for sparklines and trends", "parameters": [{ "name": "minutes", "in": "query", "required": false, "schema": { "type": "integer" } }], "responses": { "200": { "description": "Metric buckets" } } }
+    },
     "/api/v1/schedules": {
       "get": { "tags": ["Schedules"], "summary": "List recurring Cron schedules", "responses": { "200": { "description": "Schedules list" } } },
       "post": { "tags": ["Schedules"], "summary": "Create a recurring Cron schedule", "responses": { "201": { "description": "Schedule created" }, "409": { "description": "Already exists" } } }

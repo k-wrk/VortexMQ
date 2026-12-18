@@ -205,7 +205,7 @@ class KtorHttpTaskExecutor(
                 statusCode = null,
                 responseSnippet = null,
                 errorType = "HTTP_TIMEOUT",
-                errorMessage = "Timeout de socket/requisição HTTP: ${e.message}"
+                errorMessage = "HTTP request/socket timeout: ${e.message}"
             )
         } catch (e: Exception) {
             val finishedAt = System.currentTimeMillis()
@@ -216,7 +216,7 @@ class KtorHttpTaskExecutor(
                 statusCode = null,
                 responseSnippet = null,
                 errorType = "CONNECTION_ERROR",
-                errorMessage = "${e::class.simpleName}: ${e.message ?: "Falha de conexão com o worker"}"
+                errorMessage = "${e::class.simpleName}: ${e.message ?: "Connection to the worker failed"}"
             )
         }
     }
@@ -267,7 +267,7 @@ class KtorHttpTaskExecutor(
                 }
             }
         } catch (e: Exception) {
-            logger.warn("Falha ao notificar DLQ Webhook '{}' para a task '{}': {}", webhookUrl, task.id, e.message)
+            logger.warn("Failed to notify DLQ webhook '{}' for task '{}': {}", webhookUrl, task.id, e.message)
         }
     }
 }

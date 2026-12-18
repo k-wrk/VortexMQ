@@ -40,6 +40,12 @@ fun Route.observabilityRoutes(
         call.respond(HttpStatusCode.OK, VortexMetricsRegistry.snapshot())
     }
 
+    // 2b. Windowed metric series for sparklines and failure-rate trends
+    get("/api/v1/metrics/timeseries") {
+        val minutes = call.request.queryParameters["minutes"]?.toIntOrNull() ?: 60
+        call.respond(HttpStatusCode.OK, VortexMetricsRegistry.timeseries(minutes))
+    }
+
     // 3. Streaming em tempo real via Server-Sent Events (SSE) (/api/v1/events/stream)
     get("/api/v1/events/stream") {
         call.response.cacheControl(CacheControl.NoCache(null))

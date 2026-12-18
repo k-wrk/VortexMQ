@@ -1,6 +1,6 @@
 # Production Deployment & Litestream R2 Backup
 
-VortexMQ v1.0.0 is designed for **single-node, high-throughput simplicity**: one container, embedded SQLite in WAL mode, fail-fast security defaults, and continuous off-site backup to **Cloudflare R2** using **Litestream**.
+VortexMQ v1.0.1 is designed for **single-node, high-throughput simplicity**: one container, embedded SQLite in WAL mode, fail-fast security defaults, and continuous off-site backup to **Cloudflare R2** using **Litestream**.
 
 ---
 
@@ -74,7 +74,7 @@ dbs:
 ```yaml
 services:
   vortexmq:
-    image: ghcr.io/k-wrk/vortexmq:1.0.0
+    image: ghcr.io/k-wrk/vortexmq:1.0.1
     container_name: vortexmq
     restart: unless-stopped
     ports:

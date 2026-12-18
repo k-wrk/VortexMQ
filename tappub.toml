@@ -1,0 +1,17 @@
+[project]
+name = "vortexmq"
+version = "1.0.0"
+description = "Self-hosted HTTP Push Task Queue & Cron Scheduler"
+license = "Apache-2.0"
+homepage = "https://github.com/k-wrk/VortexMQ"
+
+[tap]
+repo = "k-wrk/homebrew-tap"
+
+[build]
+type = "binary"
+dependencies = []
+build_dependencies = []
+
+[hooks]
+files = []

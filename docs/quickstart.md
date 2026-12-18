@@ -6,7 +6,7 @@ Get **VortexMQ** running locally in under 5 minutes, sign in as Superadmin, issu
 
 ## Prerequisites
 
-- **Docker** (recommended) — *or* **Java 21** if running from source
+- **Docker** (recommended) — *or* **Java 21** + **Node.js 22 / npm** if running from source (Node is required to build the Control Plane UI)
 - `curl` and `jq`
 
 ---
@@ -40,7 +40,7 @@ Get **VortexMQ** running locally in under 5 minutes, sign in as Superadmin, issu
       -e VORTEXMQ_DEPLOY_CONFIG=/etc/vortexmq/vortexmq-deploy.json \
       -e VORTEXMQ_ALLOW_PRIVATE_TARGETS=true \
       -e VORTEXMQ_DEMO_MODE=true \
-      ghcr.io/k-wrk/vortexmq:1.0.0
+      ghcr.io/k-wrk/vortexmq:1.0.1
     ```
 
 === "Docker (Zero-Config Dev Mode)"
@@ -48,7 +48,7 @@ Get **VortexMQ** running locally in under 5 minutes, sign in as Superadmin, issu
     ```bash
     docker run --rm -p 8080:8080 \
       -e VORTEXMQ_MODE=dev \
-      ghcr.io/k-wrk/vortexmq:1.0.0
+      ghcr.io/k-wrk/vortexmq:1.0.1
     ```
 
 === "From Source (Gradle)"
@@ -56,8 +56,12 @@ Get **VortexMQ** running locally in under 5 minutes, sign in as Superadmin, issu
     ```bash
     git clone https://github.com/k-wrk/VortexMQ.git
     cd VortexMQ
+    npm --prefix ui ci
+    npm --prefix ui run build
     VORTEXMQ_MODE=dev ./gradlew run
     ```
+
+    With [`just`](https://github.com/casey/just) installed, `just dev` builds the UI and starts the server in one step, and `just ui-dev` runs the Vite dev server with live reload proxied to `:8080`.
 
 Verify the instance is ready:
 
@@ -68,7 +72,7 @@ curl -s http://localhost:8080/api/v1/health/ready | jq
 ```json
 {
   "status": "READY",
-  "version": "1.0.0"
+  "version": "1.0.1"
 }
 ```
 

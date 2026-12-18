@@ -113,7 +113,7 @@ fun Route.mockWorkerRoutes(queueRepository: QueueRepository? = null) {
             hmacStatus = hmacStatus,
             vortexHeaders = vortexHeaders,
             bodySnippet = body?.take(512),
-            note = "Notificação de Dead Letter Queue (DLQ) recebida pelo webhook!"
+            note = "Dead Letter Queue (DLQ) notification received by the webhook!"
         )
         MockWorkerLogStore.record(entry)
 
@@ -161,19 +161,19 @@ private suspend fun handleSimulatedWorkerCall(call: ApplicationCall, queueReposi
     }
 
     val (effectiveStatus, note) = if (hmacStatus == "INVALID") {
-        401 to "Assinatura HMAC-SHA256 inválida! Requisição rejeitada pelo Worker Zero-Trust."
+        401 to "Invalid HMAC-SHA256 signature! Request rejected by the Zero-Trust worker."
     } else if (failTimes > 0 && retryCount < failTimes) {
         val failCode = if (requestedStatus in 200..299) 503 else requestedStatus
         val raNote = if (retryAfterSeconds != null) " + Retry-After: ${retryAfterSeconds}s" else ""
-        failCode to "Falha simulada (${retryCount + 1}/$failTimes falhas programadas$raNote)"
+        failCode to "Simulated failure (${retryCount + 1}/$failTimes planned failures$raNote)"
     } else if (failTimes > 0) {
-        200 to "Recuperação simulada! Sucesso alcançado após $retryCount retentativa(s)"
+        200 to "Simulated recovery! Success reached after $retryCount retry(ies)"
     } else {
         requestedStatus to if (requestedStatus in 200..299) {
-            "Processado com sucesso pelo Mock Worker (execução #$executionCount, priority=$priority)"
+            "Processed successfully by the mock worker (execution #$executionCount, priority=$priority)"
         } else {
-            val raNote = if (retryAfterSeconds != null) " com Retry-After: ${retryAfterSeconds}s" else ""
-            "Erro HTTP $requestedStatus simulado pelo Mock Worker$raNote"
+            val raNote = if (retryAfterSeconds != null) " with Retry-After: ${retryAfterSeconds}s" else ""
+            "Simulated HTTP $requestedStatus error by the mock worker$raNote"
         }
     }
 

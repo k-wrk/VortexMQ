@@ -170,10 +170,6 @@ internal fun extractApiKey(call: ApplicationCall, path: String): String? {
         return headerKey
     }
 
-    if (path == "/api/v1/events/stream") {
-        return call.request.queryParameters["api_key"]?.trim()?.takeIf { it.isNotEmpty() }
-    }
-
     return null
 }
 

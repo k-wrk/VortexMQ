@@ -1,6 +1,6 @@
 # Cron Schedules
 
-VortexMQ v1.0.0 combines **Cloud Tasks** (HTTP push queues) with **Cloud Scheduler** (recurring cron jobs) in the same single binary.
+VortexMQ v1.0.1 combines **Cloud Tasks** (HTTP push queues) with **Cloud Scheduler** (recurring cron jobs) in the same single binary.
 
 Each schedule targets an existing queue, so recurring jobs automatically inherit that queue's **Token Bucket rate limits**, **exponential backoff retries**, **Circuit Breaker**, **HMAC-SHA256 signing**, **W3C tracing**, and **Dead Letter Queue**.
 

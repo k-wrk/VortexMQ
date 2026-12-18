@@ -105,7 +105,7 @@ class V1FeaturesIntegrationTest {
             // 1. OpenAPI & Swagger UI are publicly accessible + security headers present
             val openapiRes = client.get("/openapi.json")
             assertEquals(HttpStatusCode.OK, openapiRes.status)
-            assertTrue(openapiRes.bodyAsText().contains("\"version\": \"1.0.0\""))
+            assertTrue(openapiRes.bodyAsText().contains("\"version\": \"1.0.1\""))
             assertEquals("nosniff", openapiRes.headers["X-Content-Type-Options"])
             assertEquals("DENY", openapiRes.headers["X-Frame-Options"])
             assertNotNull(openapiRes.headers["Content-Security-Policy"])

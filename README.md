@@ -18,7 +18,7 @@
 
 ---
 
-## Highlights (v1.0.0)
+## Highlights (v1.0.1)
 
 - **HTTP Push Queues + Cron Schedules** — Enqueue delayed one-off tasks or 5-field Cron / `@every` schedules. Workers are plain HTTP endpoints — no message broker SDKs required.
 - **Token Bucket & Concurrency Control** — Enforce exact per-queue dispatch rates ($\lambda$), burst capacity, and max in-flight concurrency ($L = \lambda \times W$).
@@ -26,7 +26,7 @@
 - **Superadmin Auth & Managed API Keys** — Keshier-style `vortexmq-deploy.json` or env credentials with `HttpOnly` session cookies and SHA-256 hashed `vmq_live_*` service API keys.
 - **Zero-Trust HMAC-SHA256 & W3C Tracing** — Signed webhooks (`X-VortexMQ-Signature`) and asynchronous W3C `traceparent` child span propagation.
 - **SQLite WAL + Litestream R2** — Zero external database dependencies, Flyway migrations, and continuous off-site WAL backup to Cloudflare R2.
-- **Embedded Control Plane & Swagger UI** — 8-screen Ruby/Bordeaux Control Plane at `/` plus OpenAPI 3.1 at `/openapi.json` and Swagger UI at `/docs`.
+- **Redesigned Control Plane & Swagger UI** — Vue 3 + Vite Ruby/Bordeaux console at `/` with a health-first Overview, grouped Failures triage, queue detail pages, live activity slide-over, and light/dark theme, plus OpenAPI 3.1 at `/openapi.json` and Swagger UI at `/docs`.
 
 ---
 
@@ -37,7 +37,7 @@
 ```bash
 docker run --rm -p 8080:8080 \
   -e VORTEXMQ_MODE=dev \
-  ghcr.io/k-wrk/vortexmq:1.0.0
+  ghcr.io/k-wrk/vortexmq:1.0.1
 ```
 
 Open `http://localhost:8080/` for the Control Plane and `http://localhost:8080/docs` for Swagger UI.
@@ -56,9 +56,15 @@ For continuous SQLite backups to **Cloudflare R2** via Litestream or single-comm
 
 ## Build & Test
 
+Requires **Java 21** and **Node.js 22 / npm**.
+
 ```bash
-./gradlew test --no-daemon
+npm --prefix ui ci && npm --prefix ui run build   # build Control Plane UI into src/main/resources/static
+./gradlew test --no-daemon                        # backend test suite
+./gradlew buildFatJar --no-daemon                 # fat JAR with UI bundled
 ```
+
+With [`just`](https://github.com/casey/just): `just ui-build`, `just dev`, `just test`, `just build`, `just ui-dev`. See the [Control Plane Guide](https://k-wrk.github.io/VortexMQ/dashboard-guide/) for every screen and terminal workflow.
 
 ## License
 

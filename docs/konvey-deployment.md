@@ -36,7 +36,7 @@ chmod 600 /opt/vortexmq/vortexmq-deploy.json
   "app": "vortexmq",
   "host": "your-vps-ip-or-domain",
   "user": "root",
-  "image": "ghcr.io/k-wrk/vortexmq:1.0.0",
+  "image": "ghcr.io/k-wrk/vortexmq:1.0.1",
   "port": 8080,
   "domain": "vortex.yourdomain.com",
   "healthcheck": "/api/v1/health/ready",
@@ -66,7 +66,7 @@ chmod 600 /opt/vortexmq/vortexmq-deploy.json
 konvey -c ./vortexmq.json
 ```
 
-Konvey pulls `ghcr.io/k-wrk/vortexmq:1.0.0`, verifies `/api/v1/health/ready`, configures TLS automatically via Caddy, and drains the previous container cleanly.
+Konvey pulls `ghcr.io/k-wrk/vortexmq:1.0.1`, verifies `/api/v1/health/ready`, configures TLS automatically via Caddy, and drains the previous container cleanly.
 
 ---
 

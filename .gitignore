@@ -216,3 +216,6 @@ build/
 # Zensical Static Site Build Output
 site/
 .cache/
+
+# Generated Control Plane UI bundle (built from ui/ via `just ui-build`)
+src/main/resources/static/

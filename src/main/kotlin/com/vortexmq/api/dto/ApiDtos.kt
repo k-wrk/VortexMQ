@@ -94,6 +94,21 @@ data class QueueTombstonesResponse(
 )
 
 @Serializable
+data class FailureGroupResponse(
+    val queueName: String,
+    val method: String,
+    val url: String,
+    val errorLabel: String,
+    val lastSeenAtMs: Long,
+    val tasks: List<Task>
+)
+
+@Serializable
+data class ReplayBatchRequest(
+    val taskNames: List<String>
+)
+
+@Serializable
 data class ApiErrorResponse(
     val error: String,
     val code: Int,

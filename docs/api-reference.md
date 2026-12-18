@@ -15,7 +15,6 @@ In `production` mode, every `/api/v1/*` endpoint (except public health and auth 
 | **Superadmin Cookie** | `Cookie: vortexmq_session=<token>` | Issued by `POST /api/v1/auth/login` (`HttpOnly; SameSite=Lax`) |
 | **Bearer Token** | `Authorization: Bearer <key>` | `-H "Authorization: Bearer vmq_live_..."` |
 | **API Key Header** | `X-API-Key: <key>` | `-H "X-API-Key: vmq_live_..."` |
-| **SSE Query Param** *(SSE only)* | `?api_key=<key>` | `GET /api/v1/events/stream?api_key=vmq_live_...` |
 
 Both **managed database API keys** (`vmq_live_*`, created via `POST /api/v1/api-keys`) and **static environment API keys** (`VORTEXMQ_API_KEYS`) are accepted. See [Authentication & API Keys](authentication.md) for the full lifecycle.
 
@@ -73,10 +72,10 @@ Queue credentials (`pushAuthConfig.hmacSecret` and `pushAuthConfig.bearerToken`)
 
 | Method | Endpoint | Auth Required | Description |
 |---|---|---|---|
-| `GET` | `/api/v1/health` | No | Service name, version (`0.1.0`), active mode (`PRODUCTION` / `DEV`), and timestamp |
-| `GET` | `/api/v1/health/live` | No | **Liveness probe** — returns `200 OK` (`{"status":"LIVE","version":"0.1.0"}`) while the JVM/Ktor process is responsive |
+| `GET` | `/api/v1/health` | No | Service name, version (`1.0.1`), active mode (`PRODUCTION` / `DEV`), and timestamp |
+| `GET` | `/api/v1/health/live` | No | **Liveness probe** — returns `200 OK` (`{"status":"LIVE","version":"1.0.1"}`) while the JVM/Ktor process is responsive |
 | `GET` | `/api/v1/health/ready` | No | **Readiness probe** — returns `200 OK` (`READY`) when SQLite is healthy and the scheduler is accepting claims; returns `503 Service Unavailable` (`NOT_READY`) during shutdown/draining or database failure |
-| `GET` | `/api/v1/auth/status` | No | Reports `{ "authEnabled": true, "demoMode": false, "mode": "PRODUCTION", "version": "0.1.0" }` |
+| `GET` | `/api/v1/auth/status` | No | Reports `{ "authEnabled": true, "demoMode": false, "mode": "PRODUCTION", "version": "1.0.1" }` |
 
 ---
 
@@ -93,6 +92,7 @@ Queue credentials (`pushAuthConfig.hmacSecret` and `pushAuthConfig.bearerToken`)
 | `POST` | `/api/v1/queues/{name}:purge` *(or `/purge`)* | Cancels all `SCHEDULED` tasks in the queue |
 | `POST` | `/api/v1/queues/{name}:replay-dlq` *(or `/replay-dlq`)* | Batch-requeues all `DEAD_LETTER` tasks in the queue |
 | `POST` | `/api/v1/queues/{name}:reset-circuit` *(or `/reset-circuit`)* | Manually resets the queue's Circuit Breaker to `CLOSED` |
+| `POST` | `/api/v1/queues/{queueName}/tasks/replay-batch` | Replays a selected list of failed task IDs (`{"taskNames":[...]}`) |
 | `GET` | `/api/v1/queues/{name}/tombstones` | Lists active *Tombstones* blocking duplicate creation (`HTTP 409`) |
 | `DELETE` | `/api/v1/queues/{name}` | Deletes the queue and its associated records |
 
@@ -250,7 +250,10 @@ Every request dispatched by `KtorHttpTaskExecutor` to a target worker automatica
 |---|---|---|
 | `GET` | `/metrics` | Native metrics in **Prometheus Text Exposition Format (`0.0.4`)** |
 | `GET` | `/api/v1/metrics` | JSON snapshot of global metrics |
-| `GET` | `/api/v1/events/stream` | **Server-Sent Events (SSE)** streaming real-time events (`TASK_INGESTED`, `TASK_SUCCEEDED`, `TASK_RETRY`, `TASK_DLQ`, `CIRCUIT_STATE_CHANGED`, `TOMBSTONE_REJECTED`) |
+| `GET` | `/api/v1/metrics/timeseries` | Per-minute metric buckets for sparklines and failure-rate trends (`?minutes=60`, 1–120) |
+| `GET` | `/api/v1/attempts/recent` | Recent dispatch attempts across all queues (`?limit=1..100`) |
+| `GET` | `/api/v1/failures` | Dead-letter tasks grouped by destination URL + error across all queues |
+| `GET` | `/api/v1/events/stream` | **Server-Sent Events (SSE)** streaming real-time events (`TASK_INGESTED`, `TASK_SUCCEEDED`, `TASK_RETRY`, `TASK_DLQ`, `CIRCUIT_STATE_CHANGED`, `TOMBSTONE_REJECTED`). Authenticate via session cookie or `X-API-Key`/`Authorization` header; query-string keys are not accepted. |
 | `POST` | `/api/v1/mock-worker` | *(Demo mode only)* Built-in worker simulator supporting `?status=`, `?delayMs=`, `?failTimes=`, `?retryAfterSeconds=`, and `HMAC-SHA256` verification |
 | `POST` | `/api/v1/mock-dlq-webhook` | *(Demo mode only)* Built-in receiver for Dead Letter Queue webhook notifications |
 

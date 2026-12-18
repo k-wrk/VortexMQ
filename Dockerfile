@@ -1,5 +1,15 @@
 # syntax=docker/dockerfile:1
 
+# Stage 0: Build the Vue Control Plane UI
+FROM node:22-alpine AS ui-builder
+WORKDIR /ui
+
+COPY ui/package.json ui/package-lock.json ./
+RUN npm ci
+
+COPY ui ./
+RUN mkdir -p /src/main/resources/static && npm run build
+
 # Stage 1: Build Fat JAR
 FROM eclipse-temurin:21-jdk-alpine AS builder
 WORKDIR /build
@@ -9,6 +19,7 @@ COPY gradle ./gradle
 RUN chmod +x gradlew && ./gradlew dependencies --no-daemon
 
 COPY src ./src
+COPY --from=ui-builder /src/main/resources/static ./src/main/resources/static
 RUN ./gradlew buildFatJar --no-daemon
 
 # Stage 2: Minimal Non-Root Runtime

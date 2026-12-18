@@ -59,14 +59,14 @@ object RetryPolicyEvaluator {
         // 1. Verifica Fail-Fast (nonRetryableStatusCodes)
         if (statusCode != null && retryConfig.nonRetryableStatusCodes.contains(statusCode)) {
             return RetryDecision.MoveToDeadLetter(
-                reason = "Fail-Fast: código HTTP $statusCode está configurado em nonRetryableStatusCodes (${retryConfig.nonRetryableStatusCodes})"
+                reason = "Fail-Fast: HTTP status $statusCode is listed in nonRetryableStatusCodes (${retryConfig.nonRetryableStatusCodes})"
             )
         }
 
         // 2. Verifica limite de tentativas (maxAttempts != -1)
         if (retryConfig.maxAttempts != -1 && currentAttemptCount >= retryConfig.maxAttempts) {
             return RetryDecision.MoveToDeadLetter(
-                reason = "Limite máximo de tentativas atingido ($currentAttemptCount/${retryConfig.maxAttempts})"
+                reason = "Maximum attempts reached ($currentAttemptCount/${retryConfig.maxAttempts})"
             )
         }
 
@@ -75,7 +75,7 @@ object RetryPolicyEvaluator {
         val elapsedSinceFirstAttempt = (nowMs - firstAttemptAtMs).coerceAtLeast(0L)
         if (maxDuration != null && elapsedSinceFirstAttempt >= maxDuration) {
             return RetryDecision.MoveToDeadLetter(
-                reason = "Tempo máximo de retentativas excedido (${elapsedSinceFirstAttempt}ms >= ${maxDuration}ms)"
+                reason = "Maximum retry duration exceeded (${elapsedSinceFirstAttempt}ms >= ${maxDuration}ms)"
             )
         }
 

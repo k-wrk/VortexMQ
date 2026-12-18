@@ -1,6 +1,6 @@
 # Authentication & API Keys
 
-VortexMQ v1.0.0 uses a Keshier-style two-tier authentication model:
+VortexMQ v1.0.1 uses a Keshier-style two-tier authentication model:
 
 1. **Superadmin Session (Control Plane UI)** — Email & password login (`POST /api/v1/auth/login`) that issues a secure `HttpOnly; SameSite=Lax` cookie (`vortexmq_session`) stored as a SHA-256 hash in SQLite.
 2. **Scoped API Keys (Services & Workers)** — Managed keys (`vmq_live_*`) created via the Control Plane or REST API, stored as SHA-256 hashes in SQLite, with instant revocation and `lastUsedAt` tracking. Static environment keys (`VORTEXMQ_API_KEYS`) are also supported for bootstrap or CI automation.
@@ -48,7 +48,7 @@ Environment variables take precedence over `VORTEXMQ_DEPLOY_CONFIG` if both are 
 
 ## Managing API Keys
 
-Once signed in to the Control Plane (`/`), open the **API Keys** tab in the left rail to issue and revoke service credentials.
+Once signed in to the Control Plane (`/`), open the **Access** screen in the left sidebar to issue and revoke service credentials.
 
 You can also manage keys via REST:
 

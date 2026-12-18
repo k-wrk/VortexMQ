@@ -2,6 +2,29 @@
 
 All notable changes to **VortexMQ** are documented in this file.
 
+## [1.0.1] — 2026-12-18
+
+### Added
+- **Vue 3 + Vite Control Plane** — Replaced the vanilla JS dashboard with a Vue 3 / TypeScript / Pinia / Vue Router SPA in `ui/`, built into `src/main/resources/static/`, with collapsible sidebar, persisted light/dark theme, and a live-activity slide-over.
+- **Health-first Overview** — "Needs attention" panel derived from live circuit state, paused queues, dead-letter groups, concurrency saturation, and windowed failure-rate trends; metric tiles with sparklines; queues table sorted by problems first.
+- **Grouped Failures triage** — `GET /api/v1/failures` groups dead-letter tasks across queues by destination + error; `POST /api/v1/queues/{queueName}/tasks/replay-batch` replays selected groups with confirmation.
+- **Windowed metrics** — in-memory per-minute metric buckets in `VortexMetricsRegistry` exposed at `GET /api/v1/metrics/timeseries?minutes=60`.
+- **Queue detail pages** — `#/queues/:name` with Overview / Tasks / Failures / Settings tabs, grouped plain-language settings, live retry-schedule preview, and queue deletion with confirmation.
+- **Plain-language configuration forms** — `QueueFormModal` labels, units, hints, bearer-token support, and retry schedule preview; Schedules create/edit modal; scoped API key creation UI with permission checkboxes.
+- **Task inspector** — attempt history with Trace ID, status, duration, and error; "Rejected duplicates" tab replaces Tombstones jargon.
+- **Docs & diagrams** — expanded Control Plane Guide including terminal/curl workflows and a new Control Plane overview diagram.
+
+### Changed
+- UI language standardized to English; backend SSE events, retry/DLQ reasons, mock-worker notes, and Prometheus HELP strings translated from Portuguese.
+- Live activity now streams via `fetch()`; `api_key` query-string auth for `/api/v1/events/stream` removed (use session cookie or `X-API-Key` / `Authorization` header).
+- Build pipeline: `just ui-build` / Vite build outputs to `src/main/resources/static`; Dockerfile builds the UI in a Node stage; CI and release workflows build the UI before Gradle.
+- Version bumped to 1.0.1 across build, docs, and UI.
+
+### Fixed
+- "Delivery success" and average latency KPIs now read the real metric fields (`dispatchesByOutcome`, `averageDispatchLatencyMs`).
+- Destructive actions (delete queue/schedule, revoke key, cancel task, purge, replay-all) require confirmation.
+- Removed the pre-built `daisyui.bundle.css` artifact; the Control Plane CSS is generated from the Vue build.
+
 ## [1.0.0] — 2026-12-14
 
 ### Added

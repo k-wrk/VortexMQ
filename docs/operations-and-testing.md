@@ -19,11 +19,22 @@ All health endpoints are publicly accessible without authentication:
 Scrape `GET /metrics` (authenticated in `production` unless `VORTEXMQ_METRICS_PUBLIC=true`):
 
 - `vortexmq_tasks_ingested_total`
-- `vortexmq_tasks_dispatched_total{outcome="SUCCEEDED|RETRYING|MOVED_TO_DLQ|..."}`
-- `vortexmq_task_dispatch_duration_ms_sum` / `_count`
-- `vortexmq_tombstone_collisions_total`
-- `vortexmq_queue_in_flight`
-- `vortexmq_queue_circuit_breaker_state`
+- `vortexmq_tasks_tombstone_rejected_total`
+- `vortexmq_circuit_breaker_trips_total`
+- `vortexmq_dispatches_total{outcome="SUCCESS|RETRY_SCHEDULED|MOVED_TO_DLQ|LEASE_EXPIRED"}`
+- `vortexmq_dispatch_duration_ms_sum` / `vortexmq_dispatch_duration_ms_count`
+- `vortexmq_queue_tasks{queue,state}`
+- `vortexmq_queue_inflight{queue}`
+- `vortexmq_queue_available_tokens{queue}`
+- `vortexmq_queue_circuit_state{queue}` (`0=CLOSED`, `1=HALF_OPEN`, `2=OPEN`)
+
+The Control Plane also consumes JSON observability endpoints:
+
+- `GET /api/v1/metrics` — global snapshot counters and average latency
+- `GET /api/v1/metrics/timeseries?minutes=60` — per-minute buckets used for sparklines and failure-rate trends
+- `GET /api/v1/failures` — dead-letter tasks grouped by destination URL + error
+- `GET /api/v1/attempts/recent?limit=35` — recent dispatch attempts across queues
+- `GET /api/v1/events/stream` — live SSE events (cookie or `X-API-Key` header)
 
 ---
 

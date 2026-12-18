@@ -6,7 +6,7 @@ hide:
 
 <div class="vmq-hero">
   <div class="vmq-hero-copy">
-    <div class="vmq-eyebrow">v1.0 &bull; HTTP Push Task Queue &amp; Cron</div>
+    <div class="vmq-eyebrow">v1.0.1 &bull; HTTP Push Task Queue &amp; Cron</div>
     <h1>Cloud Tasks &amp; Cron,<br>self-hosted in one binary.</h1>
     <p class="vmq-hero-lead">
       <strong>VortexMQ</strong> is a standalone HTTP Push Task Queue and Cron Scheduler with an embedded Control Plane.
@@ -27,7 +27,7 @@ hide:
   <div class="vmq-code-shell">
     <div class="vmq-code-header">
       <span>POST /api/v1/queues/payments/tasks</span>
-      <span>VortexMQ v1.0</span>
+      <span>VortexMQ v1.0.1</span>
     </div>
     <pre><code># 1. Enqueue an idempotent HTTP push task
 curl -X POST https://vortex.example.com/api/v1/queues/payments/tasks \
@@ -66,7 +66,7 @@ POST /api/v1/schedules
     ```bash
     docker run --rm -p 8080:8080 \
       -e VORTEXMQ_MODE=dev \
-      ghcr.io/k-wrk/vortexmq:1.0.0
+      ghcr.io/k-wrk/vortexmq:1.0.1
     ```
 
 === "From Source"
@@ -74,6 +74,7 @@ POST /api/v1/schedules
     ```bash
     git clone https://github.com/k-wrk/VortexMQ.git
     cd VortexMQ
+    npm --prefix ui ci && npm --prefix ui run build
     VORTEXMQ_MODE=dev ./gradlew run
     ```
 

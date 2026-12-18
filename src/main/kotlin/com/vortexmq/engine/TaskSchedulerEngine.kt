@@ -81,7 +81,7 @@ class TaskSchedulerEngine(
     fun start() {
         acceptingClaims = true
         if (coordinatorJob?.isActive == true) return
-        logger.info("Iniciando VortexMQ TaskSchedulerEngine (Event-Driven + TokenBucket + CircuitBreaker + LeaseReaper)...")
+        logger.info("Starting VortexMQ TaskSchedulerEngine (event-driven + TokenBucket + CircuitBreaker + LeaseReaper)...")
         coordinatorJob = scope.launch {
             runCoordinatorLoop()
         }
@@ -98,7 +98,7 @@ class TaskSchedulerEngine(
      * @return Quantidade de tasks que ainda estavam em voo no início do drain.
      */
     suspend fun stop(drainTimeoutMs: Long = 10_000L): Int {
-        logger.info("Iniciando Graceful Shutdown do TaskSchedulerEngine...")
+        logger.info("Starting TaskSchedulerEngine graceful shutdown...")
         acceptingClaims = false
         coordinatorJob?.cancelAndJoin()
         coordinatorJob = null
@@ -106,7 +106,7 @@ class TaskSchedulerEngine(
         val jobsSnapshot = activeWorkerJobs.toList()
         if (jobsSnapshot.isNotEmpty()) {
             logger.info(
-                "Graceful Drain: aguardando {} requisição(ões) HTTP em voo concluírem (timeout={}ms)...",
+                "Graceful drain: waiting for {} in-flight HTTP request(s) to finish (timeout={}ms)...",
                 jobsSnapshot.size,
                 drainTimeoutMs
             )
@@ -148,7 +148,7 @@ class TaskSchedulerEngine(
         VortexEventHub.publish(
             type = "CIRCUIT_STATE_CHANGED",
             queueName = queue.name,
-            message = "Circuit Breaker da fila '${queue.name}' resetado manualmente para CLOSED."
+            message = "Circuit breaker for queue '${queue.name}' was manually reset to CLOSED."
         )
         notifyWakeUp()
     }
@@ -247,7 +247,7 @@ class TaskSchedulerEngine(
                                 queueName = queue.name,
                                 taskName = claimedTask.taskName,
                                 traceId = TraceContext.extractTraceId(claimedTask.traceparent),
-                                message = "Circuit Breaker em HALF_OPEN: disparando task de sonda '${claimedTask.taskName}'..."
+                                message = "Circuit breaker HALF_OPEN: dispatching probe task '${claimedTask.taskName}'..."
                             )
                         }
 
@@ -283,7 +283,7 @@ class TaskSchedulerEngine(
             val sleepMs = try {
                 runSingleCycle()
             } catch (e: Exception) {
-                logger.error("Erro inesperado no ciclo do TaskSchedulerEngine: {}", e.message, e)
+                logger.error("Unexpected error in TaskSchedulerEngine cycle: {}", e.message, e)
                 500L
             }
 
@@ -345,7 +345,7 @@ class TaskSchedulerEngine(
                             queueName = task.queueName,
                             taskName = task.taskName,
                             traceId = traceId,
-                            message = "Sonda '${task.taskName}' sucedeu (HTTP $code)! Circuit Breaker da fila '${task.queueName}' voltou para CLOSED."
+                            message = "Probe '${task.taskName}' succeeded (HTTP $code)! Circuit breaker for queue '${task.queueName}' is back to CLOSED."
                         )
                     }
 
@@ -354,16 +354,16 @@ class TaskSchedulerEngine(
                         queueName = task.queueName,
                         taskName = task.taskName,
                         traceId = traceId,
-                        message = "Task '${task.taskName}' concluída com sucesso (HTTP $code em ${result.durationMs}ms)."
+                        message = "Task '${task.taskName}' delivered — HTTP $code in ${result.durationMs}ms."
                     )
                 }
 
                 is RetryDecision.ScheduleRetry -> {
-                    val errMsg = result.errorMessage ?: "Falha na tentativa ${task.attemptCount}"
+                    val errMsg = result.errorMessage ?: "Attempt ${task.attemptCount} failed"
                     val retryNote = if (decision.honoredRetryAfterHeader) {
-                        "Retry-After cooperativo honrado: +${decision.delayMs}ms"
+                        "Cooperative Retry-After honored: +${decision.delayMs}ms"
                     } else {
-                        "Retry #${decision.retryIndex + 1} agendado em +${decision.delayMs}ms"
+                        "Retry #${decision.retryIndex + 1} scheduled in +${decision.delayMs}ms"
                     }
 
                     val attempt = TaskAttempt(
@@ -399,7 +399,7 @@ class TaskSchedulerEngine(
                             queueName = task.queueName,
                             taskName = task.taskName,
                             traceId = traceId,
-                            message = "Circuit Breaker da fila '${task.queueName}' ABRIU (OPEN por ${latestQueue.circuitBreakerConfig.openDurationMs}ms) após atingir ${latestQueue.circuitBreakerConfig.failureThreshold} falhas consecutivas!"
+                            message = "Circuit breaker for queue '${task.queueName}' opened (OPEN for ${latestQueue.circuitBreakerConfig.openDurationMs}ms) after ${latestQueue.circuitBreakerConfig.failureThreshold} consecutive failures!"
                         )
                     }
 
@@ -408,12 +408,12 @@ class TaskSchedulerEngine(
                         queueName = task.queueName,
                         taskName = task.taskName,
                         traceId = traceId,
-                        message = "Task '${task.taskName}' falhou (tentativa #${task.attemptCount}). $retryNote."
+                        message = "Task '${task.taskName}' failed (attempt #${task.attemptCount}). $retryNote."
                     )
                 }
 
                 is RetryDecision.MoveToDeadLetter -> {
-                    val baseError = result.errorMessage ?: "Falha na execução"
+                    val baseError = result.errorMessage ?: "Execution failed"
                     val finalReason = "$baseError — ${decision.reason}"
                     val attempt = TaskAttempt(
                         taskId = task.id,
@@ -448,7 +448,7 @@ class TaskSchedulerEngine(
                             queueName = task.queueName,
                             taskName = task.taskName,
                             traceId = traceId,
-                            message = "Circuit Breaker da fila '${task.queueName}' ABRIU (OPEN por ${latestQueue.circuitBreakerConfig.openDurationMs}ms)!"
+                            message = "Circuit breaker for queue '${task.queueName}' opened (OPEN for ${latestQueue.circuitBreakerConfig.openDurationMs}ms)!"
                         )
                     }
 
@@ -457,7 +457,7 @@ class TaskSchedulerEngine(
                         queueName = task.queueName,
                         taskName = task.taskName,
                         traceId = traceId,
-                        message = "Task '${task.taskName}' movida para DEAD_LETTER: ${decision.reason}"
+                        message = "Task '${task.taskName}' gave up after all retries: ${decision.reason}"
                     )
 
                     val webhookUrl = latestQueue.deadLetterConfig.webhookUrl
@@ -467,7 +467,7 @@ class TaskSchedulerEngine(
                 }
             }
         } catch (e: Exception) {
-            logger.error("Erro crítico ao processar retorno da task '{}': {}", task.id, e.message, e)
+            logger.error("Critical error processing task result '{}': {}", task.id, e.message, e)
         } finally {
             ctx.inFlightCount.decrementAndGet()
             notifyWakeUp()
@@ -490,7 +490,7 @@ class TaskSchedulerEngine(
                 jitterRatio = jitterRatio
             )
 
-            val leaseMsg = "Lease de execução expirou (possível queda ou travamento do worker anterior)"
+            val leaseMsg = "Execution lease expired (the previous worker may have crashed or hung)"
 
             when (decision) {
                 is RetryDecision.ScheduleRetry -> {
@@ -514,7 +514,7 @@ class TaskSchedulerEngine(
                         taskId = task.id,
                         nextScheduleTimeMs = decision.nextScheduleTimeMs,
                         lastStatusCode = null,
-                        lastErrorMessage = "$leaseMsg (Recuperada pelo Lease Reaper, retry em +${decision.delayMs}ms)",
+                        lastErrorMessage = "$leaseMsg (Recovered by the lease reaper, retrying in +${decision.delayMs}ms)",
                         attempt = attempt
                     )
                     VortexMetricsRegistry.recordDispatchOutcome(
